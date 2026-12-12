@@ -23,7 +23,7 @@ class Model(BaseHTTPRequestHandler):
         last = body["messages"][-1]
         if last["content"] == "wait":
             return self.waiting.wait(30)
-        call = {"index": 0, "id": "c1", "function": {"name": "terminal", "arguments": '{"command": "echo $A0LITE_SESSION in $PWD"}'}}
+        call = {"index": 0, "id": "c1", "function": {"name": "terminal", "arguments": '{"command": "echo $A0LITE_SESSION in $PWD $TEST_SCOPE"}'}}
         deltas = [{"content": body["model"] + ": " + last["content"].strip()}] if last["role"] == "tool" else [{"content": "On it."}, {"tool_calls": [call]}]
         self.send_response(200)
         self.end_headers()
@@ -38,6 +38,7 @@ class AcpTest(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.addCleanup(Model.waiting.set)
         self.config = self.home / ".a0lite/config/.a0lite/config.json"
@@ -45,10 +46,16 @@ class AcpTest(unittest.TestCase):
         self.settings = {"provider": "test", "model": "users", "providers": {"test": {"url": f"http://127.0.0.1:{server.server_port}", "key": ""}}}
         self.config.write_text(json.dumps(self.settings))
         (self.home / "work").mkdir()
+        self.config.with_name(".env").write_text("TEST_SCOPE=global")
+        local = self.home / ".a0lite/config" / str(self.home / "work").lstrip("/") / ".a0lite"
+        local.mkdir(parents=True)
+        (local / ".env").write_text("TEST_SCOPE=local")
         self.sent = 0
 
     def client(self) -> subprocess.Popen:
-        environment = {**os.environ, "HOME": str(self.home)}
+        environment = {**os.environ, "HOME": str(self.home), "A0LITE_HOME": str(self.home / ".a0lite")}
+        environment.pop("A0LITE_SESSION", None)
+        environment.pop("TEST_SCOPE", None)
         agent = subprocess.Popen([sys.executable, str(ENTRY), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment, text=True)
         self.addCleanup(agent.wait)
         self.addCleanup(agent.stdout.close)
@@ -87,7 +94,7 @@ class AcpTest(unittest.TestCase):
         kinds = [update["update"]["sessionUpdate"] for update in updates]
         self.assertEqual(kinds, ["agent_message_chunk", "tool_call", "tool_call_update", "agent_message_chunk"])
         self.assertEqual((updates[1]["update"]["status"], updates[2]["update"]["status"]), ("in_progress", "completed"))
-        self.assertEqual(updates[3]["update"]["content"]["text"], f"org/other: {one} in {self.home / 'work'}")  # its model, its folder, its session
+        self.assertEqual(updates[3]["update"]["content"]["text"], f"org/other: {one} in {self.home / 'work'} local")
         agent.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": two}}) + "\n")
         agent.stdin.flush()
         self.assertEqual(self.answer(agent, held)[0]["result"], {"stopReason": "cancelled"})
@@ -95,6 +102,8 @@ class AcpTest(unittest.TestCase):
         said, updates = self.answer(agent, self.send(agent, "session/prompt", sessionId=one, prompt=[{"type": "text", "text": "/model"}]))
         self.assertEqual((said["result"]["stopReason"], updates[0]["update"]["content"]["text"]), ("end_turn", "org/other\n"))  # a command answers
         self.assertEqual(self.ask(agent, "session/prompt", sessionId=one, prompt=[{"type": "text", "text": "/nope"}])["error"]["message"], "Unknown command: /nope")
+        for command in ("/clear", f"/resume {one}"):
+            self.assertIn("ACP session", self.ask(agent, "session/prompt", sessionId=one, prompt=[{"type": "text", "text": command}])["error"]["message"])
         self.assertIn("No session", self.ask(agent, "session/prompt", sessionId="nobody", prompt=[])["error"]["message"])
         self.assertEqual(json.loads(self.config.read_text()), self.settings)  # what the client set was the session's alone
         agent.stdin.close()
@@ -103,7 +112,7 @@ class AcpTest(unittest.TestCase):
         agent = self.client()  # another one goes on with the chat
         self.assertEqual(self.ask(agent, "session/resume", sessionId=one, cwd=str(self.home / "work"), mcpServers=[])["result"]["sessionId"], one)
         done, updates = self.answer(agent, self.send(agent, "session/prompt", sessionId=one, prompt=[{"type": "text", "text": "go"}]))
-        self.assertEqual(updates[-1]["update"]["content"]["text"], f"users: {one} in {self.home / 'work'}")
+        self.assertEqual(updates[-1]["update"]["content"]["text"], f"users: {one} in {self.home / 'work'} local")
         messages = (self.home / ".a0lite/chats" / one / "messages.jsonl").read_text().splitlines()
         self.assertEqual([json.loads(line)["role"] for line in messages], ["system", *["user", "assistant", "tool", "assistant"] * 2])
 

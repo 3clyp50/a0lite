@@ -1,3 +1,3 @@
-Skills: read once and follow when relevant for task
+Read and follow only relevant skills, once each
 path | name | description
 {skills}

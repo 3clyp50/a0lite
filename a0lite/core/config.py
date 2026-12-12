@@ -5,16 +5,20 @@ unless it is `readonly`; another process that runs meanwhile keeps its own until
 """
 
 import copy
+import fcntl
 import json
 import os
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from core import paths
-from core.extensions import Call, before, extensible
+from core.extensions import UNSET, Call, before, extensible
 
 
 started: dict[str, str] = {}  # the environment this process was started with, before .env files joined it
-layers: dict[Path, dict] | None = None  # the config.json files as this process knows them, see `known`
+layers: dict[Path, dict] | None = None  # retained so forgetting a setting reveals the next layer
+settings: dict = {}
 readonly = False  # True: what this process changes of the config and of `.env` applies to itself and is not written
 
 
@@ -42,63 +46,78 @@ def variable(line: str) -> tuple[str, str]:
     return (name.strip(), value.strip().strip("\"'")) if equals and not name.startswith("#") else ("", "")
 
 
+@contextmanager
+def locked():
+    """Serialize shared edits on the stable home directory while individual files are replaced."""
+    paths.HOME.mkdir(parents=True, exist_ok=True)
+    directory = os.open(paths.HOME, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(directory)
+
+
 @extensible
 def write(file: Path, text: str) -> None:
-    """Replace the text of a file in one step and keep its mode: a crash or another session never leaves half of it."""
+    """Replace the text of a file in one step and keep its mode."""
     file.parent.mkdir(parents=True, exist_ok=True)
-    new = file.with_name(file.name + ".new")
-    new.write_text(text, encoding="utf-8")
-    if file.exists():
-        new.chmod(file.stat().st_mode)
-    new.replace(file)
+    with tempfile.NamedTemporaryFile(dir=file.parent, delete_on_close=False) as new:
+        new.write(text.encode("utf-8"))
+        new.close()
+        if file.exists():
+            os.chmod(new.name, file.stat().st_mode)
+        os.replace(new.name, file)
 
 
-def known() -> dict[Path, dict]:
-    """What this process knows of the config.json files, furthest first: as they were when it first asked, with its own changes."""
-    global layers
+def read(file: Path) -> dict:
+    """A settings file, empty if absent."""
+    return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+
+
+def update(edit=None) -> None:
+    """Merge the layers at startup and after local edits. Apply edits separately to the latest file on disk."""
+    global layers, settings
     if layers is None:
         files = (root / "config.json" for root in reversed(paths.roots()))
-        layers = {file: json.loads(file.read_text(encoding="utf-8")) for file in files if file.is_file()}
-    return layers
-
-
-def holder(values: dict, keys: tuple[str, ...]) -> dict:
-    """The dict that holds the last of these keys, an empty one where the path leads nowhere."""
-    for key in keys[:-1]:
-        values = values.get(key, {})
-    return values
+        layers = {file: read(file) for file in files}
+    if edit:
+        file = closest() / "config.json"
+        edit(layers.setdefault(file, {}))
+    merged = {}
+    for layer in layers.values():
+        merge(merged, copy.deepcopy(layer))
+    settings = merged
+    if edit and not readonly:
+        with locked():
+            current = read(file)
+            if edit(current) is not UNSET:
+                write(file, json.dumps(current, indent=2) + "\n")
 
 
 @extensible
 def load() -> dict:
     """The config of this process as one dict, the caller's own: the files as it read them once, and what it changed since."""
-    merged: dict = {}
-    for layer in known().values():
-        merge(merged, copy.deepcopy(layer))
-    return merged
+    if layers is None:
+        update()
+    return copy.deepcopy(settings)
 
 
 @extensible
 def save(values: dict) -> None:
     """Merge values into the config of this process and into the config.json of the config root settings are saved to."""
-    file = closest() / "config.json"
-    merge(known().setdefault(file, {}), copy.deepcopy(values))  # the closest file there is: it comes last
-    if readonly:
-        return
-    current = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-    write(file, json.dumps(merge(current, values), indent=2) + "\n")
+    update(lambda layer: merge(layer, copy.deepcopy(values)))
 
 
 @extensible
 def forget(*keys: str) -> None:
     """Take the value under this path of keys out of this process's config and the saved config.json, so the further roots decide it again."""
-    file = closest() / "config.json"
-    holder(known().get(file, {}), keys).pop(keys[-1], None)
-    if readonly:
-        return
-    current = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-    if holder(current, keys).pop(keys[-1], None) is not None:
-        write(file, json.dumps(current, indent=2) + "\n")
+    def remove(layer):
+        for key in keys[:-1]:
+            layer = layer.get(key, {})
+        return layer.pop(keys[-1], UNSET)
+
+    update(remove)
 
 
 @extensible
@@ -119,11 +138,12 @@ def set_env(name: str, value: str) -> None:
     if readonly:
         return
     file = paths.personal() / ".env"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.touch(mode=0o600)
-    file.chmod(0o600)  # also when the file was there already
-    kept = [line for line in file.read_text(encoding="utf-8").splitlines() if variable(line)[0] != name]
-    write(file, "\n".join([*kept, f"{name}={value}"]) + "\n")
+    with locked():
+        kept = []
+        if file.exists():
+            file.chmod(0o600)
+            kept = [line for line in file.read_text(encoding="utf-8").splitlines() if variable(line)[0] != name]
+        write(file, "\n".join([*kept, f"{name}={value}"]) + "\n")
 
 
 @extensible

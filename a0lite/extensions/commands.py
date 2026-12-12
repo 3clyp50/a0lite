@@ -1,10 +1,11 @@
 """Built-in commands."""
 
+import atexit
 import os
 import sys
 from pathlib import Path
 
-from core import config, kernel, paths, ui
+from core import config, paths, ui
 from core.commands import command, list_commands
 from core.extensions import Call, after, extensible
 
@@ -57,20 +58,20 @@ def cleanup(days: int) -> None:
     its own in an `@after`, and says what it deleted."""
 
 
-@command("clear", "Clear the screen and start a new chat", "new")
-async def clear(args: str) -> None:
-    agent.idle()  # refused before the screen is gone
-    ui.clear()
-    await kernel.start()
+@extensible
+def shutdown(reloading: bool) -> None:
+    """Release process resources on exit and before a reload replaces the process."""
+
+
+atexit.register(shutdown, False)
 
 
 @command("reload", "Restart A0 Lite and load extensions again", "restart")
 @extensible
 def reload(args: str) -> None:
     """Replace the process by a new one, started with these arguments: `chat.py` gives those that resume the chat."""
-    os.environ.clear()
-    os.environ.update(config.started)  # as the process was started, so .env files are read as on a restart
-    os.execv(sys.executable, [sys.executable, sys.argv[0], *[args] * bool(args)])
+    shutdown(True)
+    os.execve(sys.executable, [sys.executable, sys.argv[0], *[args] * bool(args)], config.started)
 
 
 @command("exit", "Exit A0 Lite", "quit")

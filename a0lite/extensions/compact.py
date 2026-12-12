@@ -62,7 +62,6 @@ async def compact(instructions: str = "") -> None:
 
 
 async def summarize(instructions: str) -> None:
-    global counted
     was = size()
     agent.state("Compacting")
     ask = {"role": "user", "content": f"{prompt()}\n\n{instructions}".strip()}
@@ -70,7 +69,6 @@ async def summarize(instructions: str) -> None:
     agent.count(llm.usage)
     start = [agent.opening()] if agent.messages[0]["role"] == "system" else []  # the system prompt as things are now
     agent.restart([*start, {"role": "user", "content": summary(reply["content"])}])
-    counted = (0, 0)
     ui.write(f"Context compacted {short(was)} to {short(size())} tokens")
 
 
@@ -103,11 +101,12 @@ def kept(call: Call) -> None:
     box.refresh()
 
 
-@after("extensions.chat.new")
-@after("extensions.chat.load")
+@after("extensions.chat.end")
+@after("extensions.agent.restart")
 def forget(call: Call) -> None:
     global counted
-    counted = (0, 0)
+    if not call.exception:
+        counted = (0, 0)
 
 
 @after("extensions.statusline.items", order=-3)

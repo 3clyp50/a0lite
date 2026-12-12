@@ -36,7 +36,13 @@ class ChatTest(unittest.TestCase):
         chat.box.history.extend(str(n) for n in range(12))
         folder = self.home / ".a0lite" / "chats" / chat.meta["id"]
         self.assertFalse(folder.exists())
-        chat.first_message(None)
+        from extensions import agent, compact
+
+        with mock.patch.object(compact, "limits", return_value={"limit": 1}), self.assertRaisesRegex(RuntimeError, "context limit"):
+            asyncio.run(chat.kernel.message("too much"))
+        self.assertFalse(folder.exists())
+        with mock.patch.object(agent, "work", mock.AsyncMock()):
+            asyncio.run(chat.kernel.message("hello"))
         chat.record("in", "hello\u2028there\x85")  # line breaks of other kinds end no record
         self.assertEqual(json.loads((folder / "meta.json").read_text())["cwd"], str(self.home))
         id, events = chat.meta["id"], list(chat.events)
@@ -45,6 +51,109 @@ class ChatTest(unittest.TestCase):
         self.assertTrue(chat.load(id))
         self.assertEqual(chat.events, events)
         self.assertEqual(chat.box.history, [str(n) for n in range(2, 12)])
+
+    def test_only_a_successful_switch_resets_the_chat(self):
+        from extensions import agent, cache, compact, paste, steer, terminal
+        from plugins.a0lite.goal.extensions import goal
+
+        chat, changes = self.chat, []
+        extensions.after("extensions.chat.switch")(lambda call: changes.append(chat.meta["id"]))
+        chat.new()
+        chat.save()
+        target = chat.folder()
+        chat.new()
+        current = chat.folder()
+        chat.record("out", "here")
+        chat.box.history.append("hi")
+        agent.keep({"role": "user", "content": "hi"})
+        agent.attach({"type": "text", "text": "pending"})
+        marker = paste.mark("x" * 2000)
+        steer.queued.append("later")
+        steer.paused = asyncio.Event()
+        terminal.shells[0] = shell = mock.Mock()
+        cache.seen, compact.counted = 42, (1, 42)
+        goal.rounds, goal.idle = 3, 1
+
+        with self.assertRaises(LookupError):
+            asyncio.run(commands.run("resume missing title wrong"))
+        for name, bad in (("messages.jsonl", "{"), ("messages.jsonl", "{}"), ("inputs.json", "[1]"), ("scrollback.jsonl", "{}"), ("meta.json", "{}")):
+            file = target / name
+            original = file.read_text() if file.exists() else ""
+            file.write_text(bad)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                chat.load(target.name)
+            file.write_text(original)
+
+        self.assertEqual(changes, [target.name, current.name])
+        self.assertEqual((chat.folder(), chat.saved, chat.first), (current, False, ""))
+        self.assertEqual((chat.events[0]["text"], chat.box.history, agent.messages[0]["content"]), ("here", ["hi"], "hi"))
+        self.assertEqual((cache.seen, compact.counted, steer.queued), (42, (1, 42), ["later"]))
+        self.assertIsNotNone(steer.paused)
+        self.assertEqual((goal.rounds, goal.idle), (3, 1))
+        self.assertEqual(agent.content(marker), "x" * 2000)
+        self.assertTrue(agent.attachments)
+        shell.close.assert_not_called()
+
+        self.assertTrue(chat.load(target.name))
+        self.assertEqual(changes, [target.name, current.name, target.name])
+        self.assertEqual((cache.seen, compact.counted, steer.queued), (0, (0, 0), []))
+        self.assertIsNone(steer.paused)
+        self.assertEqual((goal.rounds, goal.idle), (0, 0))
+        self.assertEqual((agent.content(marker), agent.attachments), (marker, []))
+        shell.close.assert_called_once()
+
+    def test_resume_discards_piped_input_even_without_a_message_log(self):
+        from extensions import agent
+
+        chat = self.chat
+        chat.new()
+        chat.save()
+        saved = chat.meta["id"]
+        chat.end()
+        agent.keep({"role": "user", "content": "piped"})
+        agent.attach({"type": "text", "text": "pending"})
+        with mock.patch.dict(os.environ), mock.patch.object(sys, "stdin", io.StringIO("/title\n")), mock.patch.object(chat.ui, "write") as write:
+            asyncio.run(commands.run(f"resume {saved} title first"))
+            write.assert_called_with("first")
+            self.assertEqual((agent.messages, agent.attachments), ([], []))
+            chat.end()
+
+    def test_chat_work_ends_on_clear_reload_and_exit(self):
+        from extensions import background, session, steer, terminal, wait
+        from extensions import commands as builtins
+
+        chat = self.chat
+
+        async def run():
+            chat.new()
+            await chat.kernel.start()
+            for action in ("clear", "reload", "exit"):
+                socket, server = session.listening, session.server
+                self.assertTrue(socket.exists())
+                terminal.shells[1] = shell = mock.Mock(background=True)
+                background.waited(None)
+                wait.wait("10")
+                timer, watch = wait.timer, background.watch
+                steer.message("old chat")
+                if action == "clear":
+                    await commands.run("clear")
+                elif action == "reload":
+                    with mock.patch.object(os, "execve") as execute:
+                        builtins.reload("")
+                        self.assertIs(execute.call_args.args[2], config.started)
+                    chat.new()
+                    await chat.kernel.start()
+                else:
+                    builtins.shutdown(False)
+                await asyncio.sleep(0)
+                self.assertFalse(socket.exists() or server.is_serving())
+                self.assertTrue(watch.cancelled() and timer.cancelled())
+                shell.close.assert_called_once()
+                self.assertFalse(chat.tasks)
+                sent.assert_not_awaited()
+
+        with mock.patch.dict(os.environ), mock.patch.object(steer, "send") as sent, mock.patch.object(chat.ui, "clear"), mock.patch.object(chat.ui, "write"):
+            asyncio.run(run())
 
     def test_saved_chats_are_listed_latest_first_with_their_last_message(self):
         chat = self.chat
@@ -56,6 +165,8 @@ class ChatTest(unittest.TestCase):
             os.utime(chat.folder() / "scrollback.jsonl", (stamp, stamp))
             ids.append(chat.meta["id"])
         self.assertEqual(chat.chats(), [(ids[1], 2000, ""), (ids[0], 1000, "first")])
+        (chat.folder() / "inputs.json").write_text("null")
+        self.assertEqual(chat.chats(), [(ids[0], 1000, "first")])
 
     def test_cleanup_asks_and_deletes_the_chats_nothing_was_written_to_for_the_days_given(self):
         import extensions.input as box

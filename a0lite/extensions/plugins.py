@@ -103,17 +103,21 @@ def warnings() -> list[str]:
     return [f"Warning: {plugin.name} {problem}" for plugin in plugins.enabled() for problem in problems(plugin)]
 
 
+def absent(names) -> list[tuple[str, str]]:
+    wanted = config.load().get("plugins", {})
+    return [(name, f"not installed: plugins install {name}") for name, enabled in wanted.items() if enabled and name not in names]
+
+
 @extensible
 def listing() -> list[tuple[str, str]]:
     """Every plugin as (name, what to show beside it): on or off, version, title, problems, description. Dialog and list show these."""
-    rows = []
-    for plugin in plugins.found().values():
-        state, meta = "on " if plugin.name in on() else "off", plugin.meta
-        trouble = "".join(f" ! {problem}" for problem in problems(plugin)) if plugin.name in on() else ""
+    rows, found, enabled = [], plugins.found(), on()
+    for plugin in found.values():
+        state, meta = "on " if plugin.name in enabled else "off", plugin.meta
+        trouble = "".join(f" ! {problem}" for problem in problems(plugin)) if plugin.name in enabled else ""
         about = " · ".join(filter(None, [meta.get("title", "") + trouble, meta.get("description", "")]))  # problems ahead of what may be cut
         rows.append((plugin.name, f"{state}  {meta.get('version', ''):<8}{about}"))
-    wanted = [name for name, state in config.load().get("plugins", {}).items() if state and name not in plugins.found()]
-    return rows + [(name, f"not installed: plugins install {name}") for name in wanted]
+    return rows + absent(found)
 
 
 @extensible
@@ -281,8 +285,8 @@ def remove(name: str) -> None:
 @after("core.kernel.start", order=1)  # under the header
 def missing(call: Call) -> None:
     """Plugins that the config turns on and that are not there are named when a session starts."""
-    if box.on_terminal() and (rows := [text for name, text in listing() if name not in plugins.found()]):
-        ui.write(ui.paint("▲ ", "warning") + ui.paint("Plugins " + "; ".join(rows), "muted"))
+    if box.on_terminal() and (rows := absent({plugin.name for plugin in plugins.loaded})):
+        ui.write(ui.paint("▲ ", "warning") + ui.paint("Plugins " + "; ".join(text for _, text in rows), "muted"))
 
 
 @command("plugins", "List plugins and turn them on or off", "plugin", options=OPTIONS)

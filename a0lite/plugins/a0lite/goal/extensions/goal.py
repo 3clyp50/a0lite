@@ -4,8 +4,6 @@ While the goal is active the agent is asked again after every turn, with `prompt
 goal rests: the agent finishes it, fails it or pauses it from its own shell, or the user does.
 """
 
-import asyncio
-
 from core import config, kernel, ui
 from core.commands import command
 from core.extensions import Call, after, extensible
@@ -44,14 +42,17 @@ def describe() -> str:
     return f"Goal {goal()['state']}: {goal()['text']}" if goal() else "No goal"
 
 
+@after("extensions.chat.end")
+def reset(call: Call | None = None) -> None:
+    global rounds, idle
+    rounds = idle = 0
+
+
 @extensible
-def put(state: str) -> None:
+def put(state: str, text: str = "") -> None:
     """Give the goal a state; "" takes the goal away. It is kept with the chat."""
-    chat.meta["goal"]["state"] = state
-    if not state:
-        del chat.meta["goal"]
-    if chat.saved:
-        chat.save()
+    current = {"text": text} if text else goal()
+    chat.update("goal", dict(current, state=state) if state else None)
     box.refresh()
 
 
@@ -59,7 +60,7 @@ def put(state: str) -> None:
 def ask() -> None:
     """Have the agent work on the goal for another round: when it is active, and nothing else is going on or comes first."""
     global rounds, idle
-    if goal().get("state") != "active" or kernel.busy() or wait.timer or steer.waiting or steer.queued:
+    if goal().get("state") != "active" or wait.timer or steer.waiting or steer.queued:
         return
     last = next((message["role"] for message in reversed(agent.messages) if message["role"] in ("tool", "user")), "")
     idle = idle + 1 if rounds and last != "tool" else 0  # the turn before did nothing but talk
@@ -69,7 +70,7 @@ def ask() -> None:
         return ui.write(f"Goal paused after {why}. It goes on with /goal resume.")
     rounds += 1
     ui.write(ui.paint(f"Goal round {rounds}", "muted"))
-    steer.start(kernel.answer(config.prompt("goal").replace("{goal}", goal()["text"])))
+    chat.start(kernel.answer(config.prompt("goal").replace("{goal}", goal()["text"])))
 
 
 @after("extensions.agent.turn")
@@ -79,7 +80,7 @@ def watch(call: Call) -> None:
         return
     if call.exception:
         return put("paused")
-    asyncio.current_task().add_done_callback(lambda turn: goal().get("state") == "active" and (put("paused") if turn.cancelled() else ask()))
+    ask()
 
 
 @after("extensions.statusline.items", order=1)  # behind the title
@@ -91,7 +92,6 @@ def show(call: Call) -> None:
 
 @command("goal", "Keep the agent working on a goal: goal <text>", options=OPTIONS)
 def set_goal(args: str = "") -> None:
-    global rounds, idle
     word, amount = args.strip(), args.strip().removeprefix("limit ").strip()
     if not chat.meta:
         raise RuntimeError("There is no chat to give a goal outside a session")
@@ -108,8 +108,10 @@ def set_goal(args: str = "") -> None:
             box.draw(box.boxes[-1])
         return None
     if word not in (*RESTS, "clear"):  # a text is a new goal; it and a resumed one are worked on from now
-        chat.meta["goal"] = goal() if word == "resume" else {"text": word}
-        rounds = idle = 0
-    put({**RESTS, "clear": ""}.get(word, "active"))
+        reset()
+        put("active", "" if word == "resume" else word)
+    else:
+        put(RESTS.get(word, ""))
     agent.note(f"/goal {word}", describe() if goal() else "Goal cleared")
-    ask()
+    if not kernel.busy():
+        ask()

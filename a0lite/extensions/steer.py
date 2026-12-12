@@ -16,7 +16,6 @@ from . import input as box
 
 waiting: list[str] = []  # join the turn behind its next tool calls
 queued: list[str] = []  # sent when the turn is done
-tasks: set[asyncio.Task] = set()  # what the keys started
 paused: asyncio.Event | None = None  # set when a turn that is asked to pause may go on
 OUTSIDE = "[Sent to this session from outside, not typed by the user]\n"  # ahead of a message that `message` brings from there
 LISTS = (("Sent after next tool call (F2 send immediately, F3 edit):", waiting), ("Queued messages (F4 send now, F5 edit):", queued))
@@ -46,19 +45,13 @@ async def join(call: Call) -> None:
 
 
 @extensible
-async def send(text: str) -> None:
-    """Have a message answered now; an answer that is being made is interrupted for it."""
-    pause() if paused else None
-    if kernel.busy():
+async def send(text: str, interrupt: bool = False) -> None:
+    """Have a message answered. Only an explicit send-now interrupts another answer."""
+    if interrupt and kernel.busy():
         kernel.turn.cancel()
         await asyncio.wait([kernel.turn])
     box.echo(text)
     await kernel.answer(text)
-
-
-def start(work) -> None:
-    tasks.add(task := asyncio.create_task(work))
-    task.add_done_callback(tasks.discard)
 
 
 @box.on("enter")
@@ -82,7 +75,7 @@ def move(target: box.Box, key: str) -> bool:
     """F2 sends what waits at once, F4 moves the queue to what waits, F3 and F5 take a list back into the box to be edited."""
     text = target.text.strip()
     if key == "f2" and waiting:
-        start(send("\n\n".join(take(waiting))))
+        chat.start(send("\n\n".join(take(waiting)), interrupt=True))
     elif key == "f4":
         waiting.extend(take(queued))
     elif key != "f2" and not target.label:
@@ -135,7 +128,7 @@ def message(args: str) -> None:
     if kernel.busy():
         (queued if flag == "--queue" else waiting).append(text)
     else:
-        start(send(text))
+        chat.start(send(text))
 
 
 @command("stop", "Interrupt the answer that is being made")
@@ -163,27 +156,25 @@ def interrupt(target: box.Box, key: str) -> bool:
     """During an answer Escape asks what to do with it, in place of ending anything."""
     if target.label or not kernel.busy():
         return False
-    start(ask())
+    chat.start(ask())
     return True
 
 
 @after("extensions.agent.turn", order=1000)
 def follow(call: Call) -> None:
     """A turn that ended well is followed by what waits: a message that came too late to join it, or the next queued one."""
-    if call.exception is None:
-        asyncio.current_task().add_done_callback(lambda turn: (waiting or queued) and start(send("\n\n".join(take(waiting)) or queued.pop(0))))
-
-
-@after("extensions.chat.new")
-@after("extensions.chat.load")
-def forget(call: Call) -> None:
-    take(waiting), take(queued)
-
-
-@before("core.kernel.message")
-def unpaused(call: Call) -> None:
     global paused
-    paused = None  # a pause is of one turn
+    paused = None
+    if call.exception is None and (waiting or queued):
+        chat.start(send("\n\n".join(take(waiting)) or queued.pop(0)))
+
+
+@after("extensions.chat.end")
+def forget(call: Call) -> None:
+    global paused
+    paused = None
+    waiting.clear()
+    queued.clear()
 
 
 @after("extensions.input.notes")

@@ -6,7 +6,7 @@ with its first message, not before.
 """
 
 import asyncio
-import atexit
+import contextvars
 import json
 import secrets
 import shutil
@@ -28,7 +28,7 @@ meta: dict = {}  # the current chat: id, created, cwd, and what extensions keep 
 events: list[dict] = []  # its scrollback in order: {"kind": "out" | "err" | "in", "text": str}
 saved = False  # whether the chat is on disk
 first = ""  # a command the resumed session runs when it is up
-resuming = False  # the next session start continues the loaded chat instead of opening a new one
+tasks: set[asyncio.Task] = set()  # work that belongs to this chat, beyond any one turn
 
 
 class Recorder:
@@ -62,18 +62,51 @@ def lines(file: Path) -> list[dict]:
 
 
 @extensible
+def start(work) -> asyncio.Task:
+    """Run work for this chat, independent of the command or turn that started it."""
+    task = asyncio.create_task(work, context=contextvars.Context())
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+    return task
+
+
+@extensible
+def end() -> None:
+    """Release the current chat before replacing it or leaving the process."""
+    global first, saved
+    for task in tasks:
+        if not task.done() and task is not asyncio.current_task():
+            task.cancel()
+    tasks.clear()
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, Recorder):
+            stream.pending = ""
+    first, saved = "", False
+    meta.clear()
+    events.clear()
+    box.history.clear()
+
+
+@extensible
+def switch(path: Path | None, info: dict, scrollback: list[dict], inputs: list[str]) -> None:
+    """Make a chat current. Extensions read their files before the switch and reset their state after it."""
+    global saved
+    end()  # piped input has a conversation even without metadata
+    meta.update(info)
+    events[:] = scrollback
+    box.history[:] = inputs
+    saved = path is not None
+
+
+@extensible
 def new() -> None:
     """Open an empty chat in memory."""
-    global saved
-    saved = False
-    meta.clear()
-    meta.update(
+    info = dict(
         id="".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(10)),
         created=time.strftime("%Y-%m-%d %H:%M:%S"),
         cwd=str(Path.cwd()),
     )
-    events.clear()
-    box.history.clear()
+    switch(None, info, [], [])
 
 
 @extensible
@@ -87,26 +120,46 @@ def record(kind: str, text: str) -> None:
 
 @extensible
 def save() -> None:
-    """Write the chat to disk. Runs on the first message; call it after changing `meta` of a saved chat."""
+    """Write the chat to disk, starting with the first accepted message."""
     global saved
-    config.write(folder() / "meta.json", json.dumps(meta, indent=2))
     config.write(folder() / "inputs.json", json.dumps(box.history[-INPUTS:], indent=2))
     if not saved:
         config.write(folder() / "scrollback.jsonl", "".join(map(line, events)))
+    config.write(folder() / "meta.json", json.dumps(meta, indent=2))
     saved = True
+
+
+@extensible
+def update(key: str, value) -> None:
+    """Set a chat field, or remove it with None. Only a chat already on disk is saved."""
+    if value is None:
+        meta.pop(key, None)
+    else:
+        meta[key] = value
+    if saved:
+        save()
+
+
+def history(path: Path) -> list[str]:
+    inputs = json.loads((path / "inputs.json").read_text(encoding="utf-8"))
+    if not isinstance(inputs, list) or not all(isinstance(text, str) for text in inputs):
+        raise ValueError(f"Invalid history for chat {path.name}")
+    return inputs
 
 
 @extensible
 def load(id: str) -> bool:
     """Make a saved chat the current one; False when no chat has this id."""
-    global saved
-    if not (id.isalnum() and (paths.HOME / "chats" / id / "meta.json").is_file()):
+    path = paths.HOME / "chats" / id
+    if not (id.isalnum() and (path / "meta.json").is_file()):
         return False
-    meta.clear()
-    meta.update(json.loads((paths.HOME / "chats" / id / "meta.json").read_text(encoding="utf-8")))
-    events[:] = lines(folder() / "scrollback.jsonl")
-    box.history[:] = json.loads((folder() / "inputs.json").read_text(encoding="utf-8"))
-    saved = True
+    info = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+    if not isinstance(info, dict) or info.get("id") != id:
+        raise ValueError(f"Invalid chat {id}")
+    scrollback = lines(path / "scrollback.jsonl")
+    if any(not isinstance(row, dict) or row.get("kind") not in ("in", "out", "err") or not isinstance(row.get("text"), str) for row in scrollback):
+        raise ValueError(f"Invalid scrollback for chat {id}")
+    switch(path, info, scrollback, history(path))
     return True
 
 
@@ -114,10 +167,12 @@ def load(id: str) -> bool:
 def chats() -> list[tuple[str, float, str]]:
     """Saved chats, latest first: (id, time of the last update, last message that was not a command)."""
     found = []
-    for log in (paths.HOME / "chats").glob("*/scrollback.jsonl"):
-        inputs = json.loads((log.parent / "inputs.json").read_text(encoding="utf-8"))
-        message = next((text for text in reversed(inputs) if not text.startswith("/")), "")
-        found.append((log.parent.name, log.stat().st_mtime, message))
+    for file in (paths.HOME / "chats").glob("*/meta.json"):
+        try:
+            message = next((text for text in reversed(history(file.parent)) if not text.startswith("/")), "")
+            found.append((file.parent.name, (file.parent / "scrollback.jsonl").stat().st_mtime, message))
+        except (OSError, ValueError):
+            continue
     return sorted(found, key=lambda chat: -chat[1])
 
 
@@ -178,19 +233,30 @@ def resized(call: Call) -> None:
         redraw()
 
 
+@command("clear", "Clear the screen and start a new chat", "new")
+async def clear(args: str) -> None:
+    if meta:
+        new()
+    else:
+        end()  # piped input stays in memory
+    ui.clear()
+    await kernel.start()
+
+
 @command("resume", "Continue a saved chat: resume, or resume <id> [command to run in it]")
 async def resume(args: str) -> None:
-    global resuming, first
+    global first
     if not args:  # choose one in a dialog; without a terminal, or with nothing to choose, write the table
-        if not (box.asking() and listing()):
+        if not (box.asking() and (choices := listing())):
             return list_chats()
-        if not (args := await box.run(box.Box(label="Resume a chat", choices=listing()))):
+        if not (args := await box.run(box.Box(label="Resume a chat", choices=choices))):
             return None
-    args, _, first = args.partition(" ")
-    if not load(args):
-        raise LookupError(f"No chat with the id {args!r}")
-    resuming = True
-    return await (kernel.start() if isinstance(sys.stdout, Recorder) else kernel.session())
+    id, _, command = args.partition(" ")
+    running = bool(meta)
+    if not load(id):
+        raise LookupError(f"No chat with the id {id!r}")
+    first = command
+    return await (kernel.start() if running else kernel.session())
 
 
 @before("extensions.commands.reload", order=-1)  # while the chat is still whole
@@ -200,24 +266,27 @@ def stay(call: Call) -> None:
         call.args = (f"resume {meta['id']} {call.args[0]}".strip(),)
 
 
-@before("core.ui.read", order=-1)  # ahead of the reader, which opens the input box before anything else runs
-def run_first(call: Call) -> None:
+@after("core.kernel.start", order=1000)  # after the session is listening
+async def run_first(call: Call) -> None:
     global first
     if first:
-        asyncio.create_task(kernel.attempt("/" + first.lstrip("/")))
+        task = start(kernel.attempt("/" + first.lstrip("/")))
         first = ""
+        if not box.on_terminal():  # the line reader blocks and may reach EOF
+            await task
 
 
 @before("core.kernel.start")
 def begin(call: Call) -> None:
-    """A session start opens a new chat, or draws the one `resume` loaded. Recording starts here."""
-    global resuming
+    """An interactive session records the chat it was given, or opens its first one."""
     if not box.on_terminal():
         return
     if not isinstance(sys.stdout, Recorder):
         sys.stdout, sys.stderr = Recorder(sys.stdout, "out"), Recorder(sys.stderr, "err")
-    redraw() if resuming else new()
-    resuming = False
+    if not meta:
+        new()
+    elif saved:
+        redraw()
 
 
 @before("extensions.input.trace")
@@ -234,13 +303,21 @@ def entered(call: Call) -> None:
             save()
 
 
-@before("core.kernel.message")
+@after("core.kernel.message", order=-1)  # after validation, ahead of the agent
 def first_message(call: Call) -> None:
     if meta and not saved:
         save()
 
 
-@atexit.register
+@after("extensions.commands.shutdown")
+def finish(call: Call) -> None:
+    try:
+        if not call.args[0]:
+            farewell()
+    finally:
+        end()
+
+
 @extensible
 def farewell() -> None:
     """A session with a saved chat ends: say how to resume it."""

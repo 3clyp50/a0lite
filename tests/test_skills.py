@@ -82,7 +82,9 @@ class SkillsTest(unittest.TestCase):
         chat.new()  # a chat notes what its system prompt holds, and is told what is no longer so
         self.addCleanup(chat.meta.clear)
         self.addCleanup(agent.attachments.clear)
-        agent.opening()
+        with mock.patch.object(agent, "sections", wraps=agent.sections) as sections:
+            self.assertIn(context.text(), agent.opening()["content"])
+            sections.assert_called_once()
         agent.renew()
         self.assertEqual((sorted(chat.meta["sections"]), agent.attachments), (["context", "cwd", "date", "image"], []))
         expected[1].write_text("project, changed")

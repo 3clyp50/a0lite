@@ -74,10 +74,10 @@ async def prompt(params: dict) -> dict:
         await kernel.attempt(text)
         say(box.CODE.sub("", "".join(output)))
         return {"stopReason": "end_turn"}
-    await kernel.answer(text)
-    if kernel.turn.cancelled():
+    turn = await kernel.answer(text)
+    if turn.cancelled():
         return {"stopReason": "cancelled"}
-    if error := kernel.turn.exception():
+    if error := turn.exception():
         raise error
     return {"stopReason": "end_turn"}
 
@@ -116,6 +116,12 @@ async def receive(call: Call) -> None:
 async def strict(call: Call) -> None:
     if client:  # what fails is the client's to hear, as the error of its request
         call.result = await kernel.handle(*call.args)
+
+
+@before("extensions.chat.switch")
+def fixed(call: Call) -> None:
+    if working and chat.meta:
+        raise RuntimeError("Start or resume another ACP session to change chats")
 
 
 @before("extensions.progress.begin")
@@ -181,17 +187,27 @@ async def worker(id: str, cwd: str, out) -> asyncio.StreamWriter:
     """The connection to the worker of a session, which is started when the session is new or resumed."""
     if id in workers:
         return workers[id][1]
-    environment = {name: value for name, value in os.environ.items() if name != "A0LITE_SESSION"}
+    environment = {name: value for name, value in config.started.items() if name != "A0LITE_SESSION"}
     arguments = [sys.executable, str(paths.ROOT / "__main__.py"), "acp", "worker", *[id] * bool(id)]
     process = await asyncio.create_subprocess_exec(*arguments, cwd=cwd, env=environment, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-    if not (id := (await process.stdout.readline()).decode().strip()):
-        raise RuntimeError("The session could not be started")  # why, it wrote itself
-    reader, writer = await asyncio.open_unix_connection(str(session.file(id)), limit=session.LIMIT)
+    try:
+        if not (id := (await process.stdout.readline()).decode().strip()):
+            raise RuntimeError("The session could not be started")  # why, it wrote itself
+        reader, writer = await asyncio.open_unix_connection(str(session.file(id)), limit=session.LIMIT)
+    except BaseException:
+        process.stdin.close()
+        await process.wait()
+        raise
 
     async def relay() -> None:
-        while line := await reader.readline():
-            out(line)
-        del workers[id]  # it ended
+        try:
+            while line := await reader.readline():
+                out(line)
+        finally:
+            writer.close()
+            process.stdin.close()
+            await process.wait()
+            del workers[id]
 
     workers[id] = process, writer, asyncio.create_task(relay())
     return writer
@@ -216,16 +232,17 @@ async def serve() -> None:
     """Be the agent of the client on standard input and output until it is done."""
     client = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)  # whatever else is printed, here or by a worker, must not reach the client as protocol
-    reader, routing = await lines(), set()
     try:
-        while line := await reader.readline():
-            routing.add(task := asyncio.create_task(route(json.loads(line), lambda line: client.write(line) and client.flush())))
-            task.add_done_callback(routing.discard)
+        reader = await lines()
+        async with asyncio.TaskGroup() as routing:
+            while line := await reader.readline():
+                routing.create_task(route(json.loads(line), lambda line: client.write(line) and client.flush()))
     finally:
-        running = [process for process, *_ in workers.values()]
-        for process in running:
+        running = list(workers.values())
+        for process, _, _ in running:
             process.stdin.close()  # the workers end by themselves
-        await asyncio.gather(*(process.wait() for process in running))
+        await asyncio.gather(*(relay for _, _, relay in running))
+        client.close()
 
 
 @command("acp", "Be an agent of the Agent Client Protocol on standard input and output; a client starts this")

@@ -5,6 +5,7 @@ An extension adds another API by adding a function to `APIS` and turning these m
 """
 
 import asyncio
+import copy
 import functools
 import http.client
 import json
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core import config, ui
-from core.extensions import extensible
+from core.extensions import Call, after, extensible
 
 from . import tooltext
 
@@ -50,6 +51,16 @@ class Provider:
     ask: list[str] = field(default_factory=list)  # fields the user is asked for when choosing it, such as `url`
     placement: str | None = None  # `first` or `last`: listed before or after the other providers
     _extras: dict[str, Any] = field(default_factory=dict)  # free space for extensions
+
+
+PRESETS: dict[str, dict] = {}  # providers registered by plugins
+
+
+@after("core.config.load")
+def presets(call: Call) -> None:
+    """Plugin presets supply defaults. The user's settings win, including nested fields."""
+    if not call.exception and PRESETS:
+        call.result["providers"] = config.merge(copy.deepcopy(PRESETS), call.result.get("providers", {}))
 
 
 @extensible
@@ -89,7 +100,8 @@ def fetch(provider: Provider, path: str, body: dict | None = None):
         return urllib.request.urlopen(urllib.request.Request(provider.url.rstrip("/") + path, data, headers), timeout=600)
     except urllib.error.HTTPError as e:
         kind = Unavailable if passing(e.code) else RuntimeError
-        raise kind(f"{provider.name} answered {e.code}: {e.read(500).decode(errors='replace').strip()}") from None
+        with e:
+            raise kind(f"{provider.name} answered {e.code}: {e.read(500).decode(errors='replace').strip()}") from None
     except urllib.error.URLError as e:
         raise Unavailable(f"{provider.name} cannot be reached at {provider.url}: {e.reason}") from None
 

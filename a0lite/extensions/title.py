@@ -24,7 +24,5 @@ async def title(args: str) -> None:
         args = (await run(Box(now, label="Chat name", cursor=len(now))) or "").strip()
     if not args or args == now:
         return ui.write(now or "This chat has no title")
-    chat.meta["title"] = args
-    if chat.saved:  # a chat not on disk yet takes the title along with its first message
-        chat.save()
+    chat.update("title", args)
     agent.note(f"/title {args}", f"Chat named {args}")

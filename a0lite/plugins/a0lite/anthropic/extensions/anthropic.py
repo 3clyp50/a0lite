@@ -4,16 +4,14 @@ It brings the provider `anthropic`, and serves any provider with `"api": "anthro
 """
 
 import asyncio
-import copy
 import json
 
-from core import config
-from core.extensions import Call, after, before
+from core.extensions import Call, before
 
 from extensions import llm
 
 
-PRESET = {  # the provider this plugin brings
+PRESET = {
     "title": "Anthropic API",
     "description": "Claude models, pay-as-you-go API",
     "url": "https://api.anthropic.com/v1",
@@ -25,13 +23,6 @@ KEPT = "anthropic.content"  # in the `_extras` of a reply the model thought for:
 PIECES = {"text": "text", "thinking": "thinking", "signature": "signature", "partial_json": "input"}  # field of a delta -> the field it goes on with
 PASSING = ("overloaded_error", "api_error", "rate_limit_error")  # errors inside a stream that another try can get past
 limits: dict[str, int] = {}  # model -> the most tokens a reply of it can have
-
-
-@after("core.config.load")
-def preset(call: Call) -> None:
-    """The provider `anthropic` is there without being configured; what the config says of it stands."""
-    if call.exception is None:
-        call.result = config.merge({"providers": {"anthropic": copy.deepcopy(PRESET)}}, call.result)
 
 
 @before("extensions.llm.models")
@@ -142,4 +133,5 @@ async def claude(provider: llm.Provider, model: str, messages: list[dict], on_te
     return await ask(provider, model, messages, on_text, tools)
 
 
+llm.PRESETS["anthropic"] = PRESET
 llm.APIS["anthropic"] = claude

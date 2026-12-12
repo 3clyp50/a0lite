@@ -73,9 +73,11 @@ def still(call: Call) -> None:
 
 
 @before("extensions.agent.keep", order=-1)  # ahead of the transcript that shows it
+@before("extensions.agent.restart")
 def stamp(call: Call) -> None:
     """A message that joins the conversation is kept with the time."""
-    call.args[0].setdefault("_extras", {})["transcript.time"] = time.time()
+    for message in call.args[0] if isinstance(call.args[0], list) else call.args:
+        message.setdefault("_extras", {}).setdefault("transcript.time", time.time())
 
 
 @after("extensions.agent.keep")

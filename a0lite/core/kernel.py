@@ -39,13 +39,14 @@ async def session() -> None:
 
 
 @extensible
-async def answer(text: str) -> None:
-    """Have a message answered, in the task `turn`; one that is being answered is waited for first, so there is one turn at a time."""
+async def answer(text: str) -> asyncio.Task:
+    """Wait for any previous turn, start this message and return its task after `answered`."""
     global turn
     while busy():
         await asyncio.wait([turn])
-    turn = asyncio.create_task(attempt(text))
+    turn = task = asyncio.create_task(attempt(text))
     await answered()
+    return task
 
 
 @extensible

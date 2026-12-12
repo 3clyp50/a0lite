@@ -45,6 +45,7 @@ async def fetch(url: str, repo: str) -> bytes:
     try:
         return await asyncio.to_thread(get, url)
     except urllib.error.HTTPError as e:
+        e.close()
         if e.code in (401, 404) and not token and not os.environ.get("GITHUB_TOKEN") and box.asking():
             label = f"{repo} is not public. A GitHub token that reads it, used now and not kept"
             if token := (await box.run(box.Box(label=label, secret=True)) or "").strip():

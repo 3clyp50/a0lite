@@ -52,8 +52,10 @@ def set_trust(project: Path, trusted: bool) -> None:
     from core import config  # here, as it is built on this module
 
     file = HOME / "trust.json"
-    known = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-    config.write(file, json.dumps({**known, str(project): trusted}, indent=2) + "\n")
+    with config.locked():
+        known = config.read(file)
+        known[str(project)] = trusted
+        config.write(file, json.dumps(known, indent=2) + "\n")
 
 
 def roots(cwd: Path | None = None) -> list[Path]:

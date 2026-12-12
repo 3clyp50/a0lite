@@ -6,7 +6,6 @@ with what was printed so far, and the agent waits on, types an answer or resets 
 """
 
 import asyncio
-import atexit
 import codecs
 import contextlib
 import os
@@ -22,7 +21,7 @@ from pathlib import Path
 
 from core import config, ui
 from core.commands import command
-from core.extensions import Call, after, before, extensible
+from core.extensions import Call, after, extensible
 
 from . import agent, session, tools
 from . import input as box
@@ -33,6 +32,7 @@ TIMES = {  # seconds until control goes back: without any output, without new ou
     "run": (30, 30, 240, 2),
     "wait": (120, 60, 600, 2),
 }
+TIMEOUT_HINT = "Same session, omit command. Wait by default, background=true to notify on completion, reset=true to kill session."
 SHOWN = 100  # characters of a command in the list of sessions, where no window cuts it
 HEAD = "#   BG  Time      Command"  # of that list
 GRACE = 1  # seconds a background command is followed, so one that ends or fails at once is answered at once
@@ -60,7 +60,8 @@ class Shell:
     def __init__(self) -> None:
         marker = f"[a0:{secrets.token_hex(4)}:"
         self.prompt = re.compile(re.escape(marker) + r"(\d+)\]$")
-        self.script = Path(tempfile.mkstemp(prefix="a0lite-", suffix=".sh")[1])  # holds the command that is run
+        with tempfile.NamedTemporaryFile(prefix="a0lite-", suffix=".sh", delete=False) as script:
+            self.script = Path(script.name)
         self.raw = self.pending = self.text = ""  # output: not looked at yet, the unfinished last line, for the model
         self.busy, self.status, self.code = True, "0", None  # the first prompt ends the start
         self.turn = asyncio.Lock()  # calls to one shell take turns, in the order they came
@@ -101,11 +102,12 @@ class Shell:
         """Take in what arrived: whole lines are kept for the model. True when anything came."""
         came, self.raw = self.raw, ""
         *lines, self.pending = (self.pending + came).split("\n")
-        if len(self.pending) > tools.LIMIT:  # output without line breaks
-            lines, self.pending = [*lines, self.pending], ""
         self.text = shorten(self.text + "".join(clean(line) + "\n" for line in lines))
-        if found := self.prompt.search(clean(self.pending)):
-            self.busy, self.status, self.pending = False, found[1], clean(self.pending)[: found.start()]
+        tail = clean(self.pending)
+        if found := self.prompt.search(tail):
+            self.busy, self.status, self.pending = False, found[1], tail[: found.start()]
+        if len(self.pending) > tools.LIMIT:
+            self.pending = shorten(self.pending)  # keep the tail, where a prompt may have begun
         return bool(came)
 
     def exited(self) -> int | None:
@@ -154,11 +156,11 @@ async def follow(shell: Shell, mode: str) -> Result:
         elif (code := shell.exited()) is not None:
             note = f"[The shell exited with code {code}. The next command starts a new one.]"
         elif now - start > total:
-            note = f"[Still running after {total} seconds. Call without arguments to wait for more output, `background` true to be notified when it ends; reset true for fresh shell.]"
+            note = f"[Still running after {total}s. {TIMEOUT_HINT}]"
         elif not got and now - start > first:
-            note = f"[No output for {first} seconds, it may still be running. Call without arguments to wait, `background` true to be notified when it ends; reset true for fresh shell.]"
+            note = f"[No output for {first}s. {TIMEOUT_HINT}]"
         elif got and now - last > between:
-            note = f"[No new output for {between} seconds, it may still be running. Call without arguments to wait, `background` true to be notified when it ends; reset true for fresh shell.]"
+            note = f"[No new output for {between}s. {TIMEOUT_HINT}]"
         elif got and now - last > dialog and asks:
             note = "[It seems to wait for an answer. Type one with `input` alone, \"\\n\" for Enter, or call without arguments to wait if it does not.]"
         else:
@@ -297,10 +299,7 @@ def terminals(args: str) -> None:
     box.refresh()
 
 
-@atexit.register
-@after("extensions.chat.new")
-@after("extensions.chat.load")
-@before("extensions.commands.reload")
+@after("extensions.chat.end")
 def close(call=None) -> None:
     """Shells end with the chat they belong to, and with the process."""
     while shells:

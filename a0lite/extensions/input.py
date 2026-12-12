@@ -8,7 +8,6 @@ lost until the window rests and all is drawn again (see `resized`).
 """
 
 import asyncio
-import atexit
 import codecs
 import os
 import re
@@ -564,7 +563,6 @@ def open_box(box: Box) -> None:
         loop.add_signal_handler(signal.SIGWINCH, resizing)
         ui.terminal.reconfigure(line_buffering=False)  # an update reaches the screen whole, on flush, or the box flashes
         ui.terminal.write(ENTER)
-        atexit.register(close)
     hide()
     boxes.append(box)
     draw(box)
@@ -576,7 +574,7 @@ def close_box(box: Box) -> None:
     draw(boxes[-1]) if boxes else ui.terminal.flush()
 
 
-@before("extensions.commands.reload")  # the process is replaced without running exit handlers
+@before("extensions.commands.shutdown")
 def close(call: Call | None = None) -> None:
     """Give the terminal back as it was."""
     global saved

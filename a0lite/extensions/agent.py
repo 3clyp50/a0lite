@@ -6,6 +6,7 @@ chat goes on where it stopped.
 
 import asyncio
 import hashlib
+import shutil
 
 from core import config, kernel, ui
 from core.commands import command
@@ -20,6 +21,8 @@ CHANGED = "The <{name}> section of your system prompt changed. This replaces the
 CUTS = 3  # replies in a row that may break off and are asked for again
 GONE = "The <{name}> section of your system prompt no longer applies."
 attachments: list[dict] = []  # content parts that wait to join the conversation
+working: asyncio.Task | None = None  # a turn or a standalone compaction
+finished = asyncio.Event()
 
 
 def section(name: str, text: str) -> str:
@@ -37,25 +40,27 @@ def sections() -> dict[str, str]:
 
 
 @extensible
-def system_prompt() -> str:
+def system_prompt(parts: dict[str, str] | None = None) -> str:
     """What the model is told ahead of the conversation: `prompts/system.md` of the closest config root, then the sections."""
-    return config.prompt("system") + "".join(section(name, text) for name, text in sections().items())
+    if parts is None:
+        parts = sections()
+    return config.prompt("system") + "".join(section(name, text) for name, text in parts.items())
 
 
 def told(parts: dict[str, str]) -> None:
     """Note in the chat what the model knows of the sections: a checksum of each."""
     sums = {name: hashlib.sha256(text.encode()).hexdigest()[:16] for name, text in parts.items()}
     if chat.meta and sums != chat.meta.get("sections"):
-        chat.meta["sections"] = sums
-        if chat.saved:
-            chat.save()
+        chat.update("sections", sums)
 
 
 @extensible
 def opening() -> dict:
     """The system message that starts a conversation, as things are now."""
-    told(sections())
-    return {"role": "system", "content": system_prompt()}
+    parts = sections()
+    prompt = system_prompt(parts)
+    told(parts)
+    return {"role": "system", "content": prompt}
 
 
 @extensible
@@ -86,12 +91,15 @@ def keep(message: dict) -> None:
 @extensible
 def restart(start: list[dict]) -> None:
     """Begin the conversation again from these messages; the file of the old one stays as `messages.<n>.jsonl`."""
-    file = chat.folder() / "messages.jsonl" if chat.saved else None
-    if file and file.is_file():
-        file.rename(file.with_name(f"messages.{len(list(file.parent.glob('messages.*.jsonl'))) + 1}.jsonl"))
-    messages.clear()
-    for message in start:
-        keep(message)
+    if chat.saved:
+        file = chat.folder() / "messages.jsonl"
+        if file.is_file():
+            number = 1
+            while (archive := file.with_name(f"messages.{number}.jsonl")).exists():
+                number += 1
+            shutil.copy(file, archive)
+        config.write(file, "".join(map(chat.line, start)))
+    messages[:] = start
 
 
 @extensible
@@ -179,7 +187,15 @@ async def turn(text: str) -> None:
 async def work(job, *args) -> None:
     """The model works until `job(*args)` is done: the steps of a turn, a compaction. Whoever shows that extends it;
     behind it `call.exception` says how the work ended, as behind `turn`."""
-    await job(*args)
+    global working
+    previous, working = working, asyncio.current_task()
+    finished.clear()
+    try:
+        await job(*args)
+    finally:
+        working = previous
+        if not working:
+            finished.set()
 
 
 async def respond() -> None:
@@ -230,13 +246,26 @@ async def reply(call: Call) -> None:
     await turn(call.args[0])
 
 
-@before("extensions.chat.new")
-@before("extensions.chat.load")
+@before("core.kernel.answer")
+@extensible
+async def ready(call: Call | None = None) -> None:
+    """Wait for any turn or standalone compaction to finish before taking the next message."""
+    while working or kernel.busy():
+        if kernel.busy():
+            await asyncio.wait([kernel.turn])
+        else:
+            await finished.wait()
+
+
+@before("extensions.chat.switch", order=-1)
 @before("extensions.compact.compact")
+@before("core.kernel.message", order=-1)
 def idle(call: Call | None = None) -> None:
-    """The conversation is not replaced under an answer that is being made, other than by that answer itself."""
+    """Only the task working on the conversation may change it."""
     if kernel.busy() and kernel.turn is not asyncio.current_task():
         raise RuntimeError("A message is being answered. Press Esc to interrupt it first.")
+    if working and working is not asyncio.current_task():
+        raise RuntimeError("The agent is working on the conversation")
 
 
 @before("extensions.commands.reload", order=-2)  # ahead of all that takes the session down
@@ -268,14 +297,22 @@ async def go_on(args: str = "") -> None:
     await kernel.answer("")
 
 
-@after("extensions.chat.new")
+@before("extensions.chat.switch")
+def read(call: Call) -> None:
+    if (path := call.args[0]) and (file := path / "messages.jsonl").is_file():
+        loaded = chat.lines(file)
+        if any(not isinstance(message, dict) or not isinstance(message.get("role"), str) or "content" not in message for message in loaded):
+            raise ValueError(f"Invalid messages for chat {path.name}")
+        call._extras["agent.messages"] = loaded
+
+
+@after("extensions.chat.end")
 def forget(call: Call) -> None:
     messages.clear()
     attachments.clear()
 
 
-@after("extensions.chat.load")
+@after("extensions.chat.switch")
 def recall(call: Call) -> None:
-    file = chat.folder() / "messages.jsonl"
-    if call.result:
-        messages[:] = chat.lines(file) if file.is_file() else []
+    if "agent.messages" in call._extras:
+        messages[:] = call._extras["agent.messages"]

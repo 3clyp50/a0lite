@@ -30,19 +30,20 @@ def items() -> dict[str, Item]:
 
 
 @extensible
-def arranged() -> tuple[list[str], list[str]]:
-    """Names of the status items that are shown, in their order, and of those turned off.
-
-    `status` in the config holds `order` and `off`; an item it does not name is shown, behind the ordered ones,
-    unless the item itself is `off`.
-    """
+def arranged(available: dict[str, Item] | None = None) -> tuple[list[str], list[str]]:
+    """Shown and hidden names in order. New items follow the saved ones, on unless marked off."""
     if draft is not None:
-        return draft[: draft.index(LINE)], draft[draft.index(LINE) + 1 :]
-    all, settings = items(), config.load().get("status", {})
-    off = [name for name in settings.get("off", []) if name in all]
-    on = [name for name in settings.get("order", []) if name in all and name not in off]
-    rest = [name for name in all if name not in on + off]
-    return on + [name for name in rest if not all[name].off], off + [name for name in rest if all[name].off]
+        split = draft.index(LINE)
+        return draft[:split], draft[split + 1 :]
+    if available is None:
+        available = items()
+    settings = config.load().get("status", {})
+    off = [name for name in settings.get("off", []) if name in available]
+    on = [name for name in settings.get("order", []) if name in available and name not in off]
+    for name, item in available.items():
+        if name not in on and name not in off:
+            (off if item.off else on).append(name)
+    return on, off
 
 
 @extensible
@@ -62,8 +63,9 @@ def pack(texts: list[str], width: int) -> list[list[str]]:
 @before("extensions.input.refresh")
 def ask(call: Call) -> None:
     """The items are asked for when the box is refreshed, not with every key."""
-    all = items()
-    bar[:] = [all[name].text for name in arranged()[0] if all[name].text]
+    available = items()
+    on, _ = arranged(available)
+    bar[:] = [available[name].text for name in on if available[name].text]
 
 
 @extensible
@@ -79,10 +81,9 @@ def draw(call: Call) -> None:
         call.result.append("  ".join(map(look, row)))
 
 
-def choices(rows: list[str]) -> list[tuple[str, str]]:
+def choices(rows: list[str], available: dict[str, Item]) -> list[tuple[str, str]]:
     """The dialog's entries: items by title, a shown one with its position beside it, and the line as wide as they are."""
-    all = items()
-    titles = {name: all[name].title or name for name in rows if name}
+    titles = {name: item.title or name for name, item in available.items()}
     width = max(map(len, titles.values()))
     line = f"\x1b[{box.style('hint')}m{' off below '.center(width + 7, '─')}\x1b[22m"  # muted: it is not an item
     return [
@@ -94,12 +95,13 @@ def choices(rows: list[str]) -> list[tuple[str, str]]:
 @command("statusline", "Choose and order the items of the status line: statusline [<item> ...]")
 async def statusline(args: str) -> None:
     global draft
+    available = items()
     if names := args.split():  # the items to show, in order; the others are turned off
-        if unknown := [name for name in names if name not in items()]:
-            raise ValueError(f"No status item {' '.join(unknown)}. The items are: {' '.join(items())}")
-        config.save({"status": {"order": names, "off": [name for name in items() if name not in names]}})
+        if unknown := [name for name in names if name not in available]:
+            raise ValueError(f"No status item {' '.join(unknown)}. The items are: {' '.join(available)}")
+        config.save({"status": {"order": names, "off": [name for name in available if name not in names]}})
         box.refresh()
-    on, off = arranged()
+    on, off = arranged(available)
     if names or not box.asking():
         return ui.write(" ".join(on) + (f"  off: {' '.join(off)}" if off else ""))
     rows = draft = [*on, LINE, *off]
@@ -112,12 +114,12 @@ async def statusline(args: str) -> None:
         to = at + (1 if key == "right" else -1)
         if rows[at] != LINE and 0 <= to < len(rows):
             rows[at], rows[to] = rows[to], rows[at]
-            dialog.choices, dialog.pick = choices(rows), to
+            dialog.choices, dialog.pick = choices(rows, available), to
             box.refresh()
         return True
 
     try:
-        if await box.run(box.Box(label="Status line: ← → move, Enter saves", choices=choices(rows), on_key=move)):
+        if await box.run(box.Box(label="Status line: ← → move, Enter saves", choices=choices(rows, available), on_key=move)):
             config.save({"status": dict(zip(("order", "off"), arranged()))})
     finally:
         draft = None

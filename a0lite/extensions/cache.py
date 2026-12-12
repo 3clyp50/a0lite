@@ -26,13 +26,13 @@ def count(call: Call) -> None:
     seen = llm.usage.get("prompt_tokens", 0)
 
 
-@after("extensions.chat.new")
-@after("extensions.chat.load")
+@after("extensions.chat.end")
 @after("extensions.agent.restart")  # a compaction: the conversation begins again, and with it its cache
 def reset(call: Call) -> None:
     global seen, known, cached, last
-    seen = known = cached = 0
-    last = (0, 0)
+    if not call.exception:
+        seen = known = cached = 0
+        last = (0, 0)
 
 
 @after("extensions.compact.report")

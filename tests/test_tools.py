@@ -74,6 +74,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
     async def test_model_calls_a_tool_by_function_calling_or_in_text(self):
         server = HTTPServer(("127.0.0.1", 0), Model)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         url = f"http://127.0.0.1:{server.server_port}"
         self.config.save({"provider": "test", "providers": {"test": {"url": url, "key": ""}}})
@@ -179,10 +180,10 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(asked.startswith("Continue? \n[It seems to wait"), asked)
             self.assertIn("still running", await run(command="echo other"))
             self.assertEqual(await run(input="yes"), "got yes")
-            self.assertIn("No output for 1 seconds", await run(command="sleep 1.5; echo late"))
+            self.assertIn("No output for 1s. Same session, omit command. Wait by default", await run(command="sleep 1.5; echo late"))
             self.assertEqual(await run(), "late")
             self.assertEqual(await run(), "[Nothing is running in this session.]")
-            self.assertIn("No output", await run(command="sleep 1.5; echo late; false", session=3))
+            self.assertIn("early\n[No new output for 1s. Same session", await run(command="echo early; sleep 1.5; echo late; false", session=3))
             await asyncio.sleep(0.6)
             self.assertEqual(await run(session=3), "late\n[exit code 1]")  # ended between calls, its output is still handed over
         self.assertIn("exited with code 3", await run(command="exit 3"))
@@ -192,7 +193,37 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await run(command="echo $X", session=1), "[no output]")
         self.assertEqual(await run(command="echo $X"), "[no output]")
         self.assertEqual(await run(reset=True), "[The session was reset.]")
+        with mock.patch.dict(self.terminal.TIMES, run=(1, 1, 2, 1)):
+            long = await run(command="printf '%030000d' 0; false")
+        self.assertIn("output shortened", long)
+        self.assertTrue(long.endswith("[exit code 1]"))
+        self.assertEqual(await run(command="echo ready"), "ready")
 
+    async def test_timer_and_background_output_wait_for_standalone_compaction(self):
+        from extensions import background, chat, compact, llm, wait
+
+        chat.new()
+        self.agent.keep(self.agent.opening())
+        self.agent.keep({"role": "user", "content": "original"})
+        with mock.patch.object(self.terminal, "GRACE", 0.05):
+            await self.terminal.terminal(command="sleep 0.2; echo done", background=True)
+        background.waited(None)
+        wait.wait("0.001")
+        pending = [wait.timer, background.watch]
+
+        async def answer(messages, *args):
+            if messages is not self.agent.messages:
+                await asyncio.sleep(0.7)  # both wake while the summary is being written
+                return {"content": "summary"}
+            return {"role": "assistant", "content": "ok"}
+
+        with mock.patch.object(llm, "complete", answer):
+            await compact.compact()
+            await asyncio.wait_for(asyncio.gather(*pending), 2)
+        texts = [m["content"] for m in self.agent.messages if m["role"] == "user"]
+        self.assertTrue(texts[0].endswith("summary"))
+        self.assertCountEqual(texts[1:], ["The wait of 0.001 minutes is over. Continue.", "[system] Background session 0 has finished\ndone"])
+        chat.end()
 
     async def test_background_terminal_returns_at_once_and_tells_the_agent_when_it_ends(self):
         import extensions.background as background
@@ -221,9 +252,10 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                 await background.watch
                 self.assertEqual(answered.call_args.args[0], "[system] Background session 7 has finished\nbye")
                 self.assertIn("[system] Background session 7 has finished", wrote.call_args.args[0])  # between turns the first line says why the agent goes on
-            with mock.patch.dict(self.terminal.TIMES, run=(0.3, 1, 2, 1)):
+            with mock.patch.dict(self.terminal.TIMES, run=(0.3, 1, 2, 1), wait=(1, 1, 0.1, 1)):
                 await run(command="sleep 5", session=9)
-                self.assertIn("`background` true to be notified", (await run(command="sleep 1.5; echo moved\necho more", session=8))[0])
+                self.assertIn("Still running after 0.1s. Same session", (await run(session=9))[0])
+                self.assertIn("background=true to notify on completion, reset=true to kill session", (await run(command="sleep 1.5; echo moved\necho more", session=8))[0])
             self.assertEqual(await run(session=8, background=True), ("[Running in the background. A message comes when it ends.]", None))  # one that runs is moved
             self.assertRegex("\n".join(self.terminal.listing()), r"^#   BG  Time      Command\n8   Y   \ds        sleep 1.5; echo moved echo more\n9   N   \ds        sleep 5$")
             with mock.patch.object(self.terminal, "SHOWN", 7), mock.patch.object(self.terminal.ui, "paint", lambda text, color, bold=False: f"<{color}{'!' * bold}>{text}"):
@@ -355,6 +387,34 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             steer.message("2 degrees")  # otherwise it starts one
             await asyncio.sleep(0)
             sent.assert_awaited_once_with(steer.OUTSIDE + "2 degrees")
+
+    async def test_queued_turn_precedes_the_goal_and_interruption_stops_both(self):
+        from core import kernel
+        from extensions import chat, steer
+        from plugins.a0lite.goal.extensions import goal
+
+        chat.new()
+        chat.meta["goal"] = {"text": "finish", "state": "active"}
+        steer.queued.extend(["next", "later"])
+        started = asyncio.Event()
+
+        async def work(job):
+            if self.agent.messages[-1]["content"] == "next":
+                started.set()
+                await asyncio.sleep(60)
+
+        with mock.patch.object(self.agent, "work", work), mock.patch.object(steer.box, "echo"):
+            first = await kernel.answer("one")
+            await asyncio.wait_for(started.wait(), 1)
+            self.assertTrue(first.done() and kernel.busy())
+            self.assertEqual((goal.rounds, steer.queued), (0, ["later"]))
+            steer.pause()
+            with self.assertRaisesRegex(RuntimeError, "being answered"):
+                await chat.clear("")
+            steer.stop()
+            with self.assertRaises(asyncio.CancelledError):
+                await kernel.turn
+            self.assertEqual((steer.paused, goal.goal()["state"], steer.queued), (None, "paused", ["later"]))
 
     async def test_markdown_becomes_rows(self):
         import extensions.markdown as markdown

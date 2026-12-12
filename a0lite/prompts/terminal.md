@@ -1,6 +1,4 @@
-run shell command in persistent bash session on user's machine; starts in working directory, keeps state
-prefer short outputs, target reads, filter, paginate
-returns when finished, or earlier with [note] when long or waits for input: call again with `input` to answer, \u0003 codes supported, no arguments to wait, `reset` to end
-long-running command: `background` true in own session, or alone if session already running; automatically notifies when finished
-multiple parallel calls in one response need own `session` each
-background ends with agent process, services detach nohup
+persistent bash per session, starts in cwd
+batch related steps. parallel calls need distinct sessions. sample large inputs, compute in shell, filter output
+if still running, same session with no command to wait, input to answer (\u0003 for Ctrl+C), reset to end
+background notifies on completion, ends with agent. detach services with nohup

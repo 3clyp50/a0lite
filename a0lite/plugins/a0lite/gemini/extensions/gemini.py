@@ -4,16 +4,15 @@ It brings the provider `gemini`, and serves any provider with `"api": "gemini"`.
 """
 
 import asyncio
-import copy
 import json
 
 from core import config
-from core.extensions import Call, after, before
+from core.extensions import Call, before
 
 from extensions import llm
 
 
-PRESET = {  # the provider this plugin brings
+PRESET = {
     "title": "Google Gemini",
     "description": "Gemini models, Google AI Studio API",
     "url": "https://generativelanguage.googleapis.com/v1beta",
@@ -21,13 +20,6 @@ PRESET = {  # the provider this plugin brings
     "reasoning": {"field": "generationConfig/thinkingConfig/thinkingLevel", "levels": ["minimal", "low", "medium", "high"]},
 }
 KEPT = "gemini.parts"  # in the `_extras` of a reply the model signed: its parts as they came
-
-
-@after("core.config.load")
-def preset(call: Call) -> None:
-    """The provider `gemini` is there without being configured; what the config says of it stands."""
-    if call.exception is None:
-        call.result = config.merge({"providers": {"gemini": copy.deepcopy(PRESET)}}, call.result)
 
 
 @before("extensions.llm.auth")
@@ -120,4 +112,5 @@ async def generate(provider: llm.Provider, model: str, messages: list[dict], on_
     return llm.thought(reply, thoughts)
 
 
+llm.PRESETS["gemini"] = PRESET
 llm.APIS["gemini"] = generate

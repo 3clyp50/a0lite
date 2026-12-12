@@ -7,7 +7,6 @@ both directions. `{"command": line}` runs the command inside the session and is 
 """
 
 import asyncio
-import atexit
 import contextvars
 import json
 import os
@@ -26,6 +25,7 @@ FOLDER = paths.HOME / "sessions"
 LIMIT = 16 * 2**20  # bytes one message may have
 server: asyncio.Server | None = None  # what this session listens with
 listening: Path | None = None  # its socket
+connections: set[asyncio.StreamWriter] = set()
 captured: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("captured", default=None)  # output of a command from outside
 
 
@@ -76,14 +76,16 @@ async def receive(message: dict, reply: Callable[[dict], None]) -> None:
 async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     """A connection from outside: each line is a message, handled on its own, so one can arrive while another is answered."""
     handling: set[asyncio.Task] = set()
+    connections.add(writer)
     try:
-        while line := await reader.readline():
-            handling.add(task := asyncio.create_task(receive(json.loads(line), lambda message: writer.write(chat.line(message).encode()))))
+        while (line := await reader.readline()) and not writer.is_closing():
+            handling.add(task := chat.start(receive(json.loads(line), lambda message: writer.write(chat.line(message).encode()))))
             task.add_done_callback(handling.discard)
         await asyncio.gather(*handling, return_exceptions=True)  # what is still answered when the other side is done sending
     except ConnectionError:  # the other side is gone before its answer, as when a command ended the shell it was sent from
         pass
     finally:
+        connections.discard(writer)
         writer.close()
 
 
@@ -94,10 +96,12 @@ async def send(id: str, line: str) -> int:
     except OSError:
         ui.write(f"No running session {id}", error=True)
         return 1
-    writer.write(json.dumps({"command": line}).encode() + b"\n")
-    await writer.drain()
-    reply = json.loads(await reader.readline() or '{"output": "", "code": 0}')  # nothing comes from one that restarted or left
-    writer.close()
+    try:
+        writer.write(json.dumps({"command": line}).encode() + b"\n")
+        await writer.drain()
+        reply = json.loads(await reader.readline() or '{"output": "", "code": 0}')  # nothing comes from one that restarted or left
+    finally:
+        writer.close()
     ui.write(reply["output"], end="")
     return reply["code"]
 
@@ -145,22 +149,24 @@ def in_use(call: Call) -> None:
         raise RuntimeError(f"The chat {id} is open in another session")
 
 
-@atexit.register
-@before("extensions.commands.reload")
+@after("extensions.chat.end")
 def leave(call: Call | None = None) -> None:
-    if listening:
+    global server, listening
+    if server:
+        server.close()
+        for writer in connections:
+            writer.close()
         listening.unlink(missing_ok=True)
+        server = listening = None
+        os.environ.pop("A0LITE_SESSION", None)
 
 
 @after("core.kernel.start")
 async def serve(call: Call) -> None:
     """A session listens under the id of its chat, and gives the id to all it starts as A0LITE_SESSION."""
     global server, listening
-    if not chat.meta:  # no session: input is piped
+    if not chat.meta or server:
         return
-    if server:
-        server.close()
-        leave()
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
     listening = file(chat.meta["id"])
     server = await asyncio.start_unix_server(answer, path=str(listening), limit=LIMIT)

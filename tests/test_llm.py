@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -199,6 +200,22 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(self.llm.providers()["far"].key, "$K")
         self.assertEqual(self.llm.providers()["openrouter"].key, "$OPENROUTER_API_KEY")  # a bundled preset
 
+    def test_plugin_defaults_survive_overrides_and_changes_to_a_copy(self):
+        from plugins.a0lite.anthropic.extensions import anthropic
+        from plugins.a0lite.codex.extensions import codex
+        from plugins.a0lite.gemini.extensions import gemini
+
+        for plugin in (anthropic, codex, gemini):
+            name = plugin.PRESET["api"]
+            self.assertIs(self.llm.PRESETS[name], plugin.PRESET)
+            self.assertEqual(config.load()["providers"][name], plugin.PRESET)
+        config.save({"providers": {"codex": {"reasoning": {"levels": ["high"]}}}})
+        reasoning = config.load()["providers"]["codex"]["reasoning"]
+        self.assertEqual(reasoning, {"field": "reasoning/effort", "levels": ["high"]})
+        reasoning.clear()
+        config.forget("providers", "codex", "reasoning", "levels")
+        self.assertEqual(config.load()["providers"]["codex"]["reasoning"], {"field": "reasoning/effort"})
+
     def test_provider_dialog_asks_for_the_fields_a_provider_names(self):
         import extensions.model as model
 
@@ -222,13 +239,27 @@ class LlmTest(unittest.TestCase):
         mine.write_text(json.dumps(json.loads(mine.read_text()) | {"model": "theirs", "update": "off"}))  # another process saves
         self.assertEqual((self.config.load()["model"], self.config.load().get("update")), ("mine", None))
         self.config.load()["status"]["order"].append("b")  # a dict of the caller's own
+        self.assertEqual(self.config.load()["status"]["order"], ["a"])
         self.config.save({"status": {"order": ["a", "c"]}})  # saved beside what the other one saved, not over it
         self.assertEqual(json.loads(mine.read_text()), {"model": "theirs", "status": {"order": ["a", "c"]}, "update": "off"})
         self.assertEqual((self.config.load()["model"], self.config.load()["status"]), ("mine", {"order": ["a", "c"]}))
+        self.config.save({"model": None})
         self.config.forget("model")
         self.assertNotIn("model", self.config.load() | json.loads(mine.read_text()))
         config.layers = None  # as a restart
         self.assertEqual(self.config.load()["update"], "off")
+
+    def test_concurrent_processes_keep_each_others_settings(self):
+        env = dict(os.environ, A0LITE_HOME=str(paths.HOME), PYTHONPATH=str(paths.ROOT))
+        code = """import sys, time
+from core import config, extensions
+extensions.before("core.config.write")(lambda call: time.sleep(0.01))
+for i in range(5):
+    config.save({sys.argv[1]: i})
+"""
+        writers = [subprocess.Popen([sys.executable, "-c", code, name], env=env) for name in ("one", "two")]
+        self.assertEqual([writer.wait(timeout=10) for writer in writers], [0, 0])
+        self.assertEqual(json.loads((self.saved / "config.json").read_text()), {"one": 4, "two": 4})
 
     def test_env_files_merge_and_stand_behind_config_values(self):
         (paths.personal() / ".env").write_text("# keys\nFAR=1\nBOTH=far\n")
@@ -300,14 +331,23 @@ class LlmTest(unittest.TestCase):
         reply = asyncio.run(self.llm.complete(messages, lambda text: None, tools))
         self.assertEqual((reply, self.llm.usage["total_tokens"]), ({"role": "assistant", "content": "hello"}, 7))
         first, second = Codex.asked
-        self.assertEqual((first["instructions"], first["store"], first["tools"][0]["name"]), ("be brief", False, "terminal"))
+        self.assertNotIn("instructions", first)
+        self.assertEqual((first["store"], first["tools"][0]["name"]), (False, "terminal"))
         self.assertEqual(first["reasoning"], {"summary": "auto"})
-        self.assertEqual(first["input"], [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}])
-        self.assertEqual(second["input"][1:], [
+        self.assertEqual(first["input"], [
+            {"role": "developer", "content": "be brief"},
+            {"role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+        ])
+        self.assertEqual(second["input"], [
+            *first["input"],
             {"type": "reasoning", "id": "r1", "encrypted_content": "x", "summary": [{"type": "summary_text", "text": "hm"}]},
             {"type": "function_call", "call_id": "c1", "name": "terminal", "arguments": "{}"},
             {"type": "function_call_output", "call_id": "c1", "output": "done"},
         ])
+        self.config.save({"providers": {"sub": {"body": {"instructions": "custom"}}}})
+        asyncio.run(self.llm.complete(messages, lambda text: None, tools))
+        self.assertEqual(Codex.asked[-1]["instructions"], "custom")
+        self.assertEqual(Codex.asked[-1]["input"], second["input"][1:])
 
     def serve(self, handler) -> str:
         """Start a server of the handler; its address."""
@@ -318,9 +358,6 @@ class LlmTest(unittest.TestCase):
         return f"http://127.0.0.1:{server.server_port}"
 
     def test_claude_gets_its_thinking_back_as_it_came_until_the_history_is_edited(self):
-        import plugins.a0lite.anthropic.extensions.anthropic as anthropic
-
-        self.assertEqual(self.config.load()["providers"]["anthropic"], anthropic.PRESET)
         own = {"url": self.serve(Claude), "api": "anthropic", "key": "secret", "headers": {"anthropic-version": "v"}}
         self.config.save({"provider": "own", "model": "a", "providers": {"own": own}})
         tools = [{"type": "function", "function": {"name": "terminal", "parameters": {"type": "object"}}}]
@@ -348,9 +385,6 @@ class LlmTest(unittest.TestCase):
         self.assertEqual((len(Claude.asked), messages[2]["_extras"], Claude.asked[-1]["messages"][1]["content"]), (4, {"llm.reasoning": "hm"}, came[1:]))  # what was read of it stays
 
     def test_gemini_takes_its_key_in_its_own_header_and_gets_what_it_signed_back(self):
-        import plugins.a0lite.gemini.extensions.gemini as gemini
-
-        self.assertEqual(self.config.load()["providers"]["gemini"], gemini.PRESET)
         own = {"url": self.serve(Gemini), "api": "gemini", "key": "secret"}
         self.config.save({"provider": "own", "model": "a", "providers": {"own": own}})
         tools = [{"type": "function", "function": {"name": "terminal", "parameters": {"type": "object"}}}]
@@ -569,18 +603,20 @@ class LlmTest(unittest.TestCase):
 
         async def both() -> tuple:
             await session.serve(None)
+            self.assertTrue(session.running(chat.meta["id"]))
             with contextlib.redirect_stdout(io.StringIO()) as printed, contextlib.redirect_stderr(io.StringIO()):
                 code = await kernel.run(["--session=" + chat.meta["id"], "ping", "x"])
                 missing = await kernel.run(["--session=nobody", "ping"])
-            return code, missing, printed.getvalue(), session.running(chat.meta["id"])
+            chat.end()
+            return code, missing, printed.getvalue()
 
-        self.addCleanup(session.leave)
-        self.assertEqual(asyncio.run(both()), (3, 1, "pong x False\n", True))
+        self.assertEqual(asyncio.run(both()), (3, 1, "pong x False\n"))
         self.assertFalse(session.running("nobody"))
 
     def test_cache_hits_are_counted_of_what_the_provider_had_seen_before(self):
         import extensions.statusline as statusline
         import extensions.cache as cache
+        import extensions.chat as chat
         import extensions.compact as compact
         import extensions.input as box
 
@@ -598,10 +634,12 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(request(2100, None), "↺ 40%")  # a provider that does not say
         self.assertEqual(compact.report()[-2:], ["Last request    0% 0k of 1k", "Conversation   40% 1k of 2k"])
         self.assertIn("cache", statusline.arranged()[1])  # counted, and shown only once the user turns it on
-        box.refresh()
+        with mock.patch.object(statusline, "items", wraps=statusline.items) as items:
+            box.refresh()
+            items.assert_called_once()
         self.assertNotIn("↺ 40%", "".join(box.above(box.Box())))
         self.assertRegex(box.above(box.Box())[0], r"^\S+m/\x1b\[39;2m\S+/work\x1b\[22m  \S+m⊞\x1b\[39;2m 0k\x1b\[22m$")  # the status line: an item's mark stands out
-        cache.reset(None)
+        chat.end()
         self.assertEqual(statusline.items()["cache"].text, "")
         self.assertNotIn("Prompt cache", "\n".join(compact.report()))
 
@@ -632,6 +670,13 @@ class LlmTest(unittest.TestCase):
         agent.restart(agent.messages[:1])
         self.assertEqual(sorted(file.name for file in chat.folder().glob("messages*")), ["messages.1.jsonl", "messages.jsonl"])
         self.assertEqual(len((chat.folder() / "messages.jsonl").read_text().splitlines()), 1)
+        log = chat.folder() / "messages.jsonl"
+        previous = agent.messages[:]
+        archive = chat.folder() / "messages.3.jsonl"
+        archive.write_text("older")
+        with mock.patch.object(config, "write", side_effect=OSError), self.assertRaises(OSError):
+            agent.restart([])
+        self.assertEqual((agent.messages, chat.lines(log), archive.read_text()), (previous, previous, "older"))
 
         import extensions.llm as llm
 
@@ -642,7 +687,15 @@ class LlmTest(unittest.TestCase):
         extensions.after("extensions.agent.count")(lambda call: told.append(call.args[0]))
         extensions.after("extensions.agent.work")(lambda call: told.append(call.exception))
         llm.usage = {"prompt_tokens": 7}
-        with mock.patch.object(llm, "complete", mock.AsyncMock(return_value={"content": "the summary"})):
+        async def summary(*args):
+            async def replace():
+                chat.new()
+
+            with self.assertRaisesRegex(RuntimeError, "working on the conversation"):
+                await asyncio.create_task(replace())
+            return {"content": "the summary"}
+
+        with mock.patch.object(llm, "complete", summary):
             asyncio.run(compact.compact())
         self.assertEqual(told, ["began", "Compacting", {"prompt_tokens": 7}, None])
         self.assertEqual([message["role"] for message in agent.messages], ["system", "user"])

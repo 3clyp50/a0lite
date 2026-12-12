@@ -78,9 +78,11 @@ Default section order:
 
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
 
+- Keep replies brief. Lead with the takeaway.
 - The user reviews all code personally: no ballast, nothing speculative, short readable code over clever code
 - Commit only when the user asks
-- What the model is sent with every request is written terse, the way Agent Zero writes prompts: `prompts/`, tool descriptions, the intros of prompt sections, skill descriptions. No filler words, articles or sentences where a few words say it; the measure is tokens before the first word, kept below 1000
+- Write `prompts/`, tool descriptions, section intros and skill descriptions terse like Agent Zero. Cut filler. Keep tokens before the first word under 1000 unless extra words save substantially more over the task.
+- Judge prompts by tasks solved safely and total tokens spent. Compare with the latest stable Pi on the same tasks, providers and models. Verify and record its version. Read transcripts to see which instructions changed decisions. Keep rules general and free of model or benchmark quirks.
 
 ## Project
 
@@ -124,8 +126,8 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `compaction-summary.md`, what goes around the summary, `compaction-continue.md`, what tells the model to go on after a compaction between tool calls, `steer.md`, what goes around a message that joins a running turn, `tools.md`, how a model without function calling is told to call tools, `terminal.md`, the description of the `terminal` tool, and `skills.md`, `context.md`, `cwd.md` and `date.md`, the sections of the system prompt of these names |
 | `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |
 | `a0lite/config.json` | The bundled config, the furthest level of the hierarchy: provider presets |
-| `tests/` | Kernel contract tests, standard library only |
-| `assets/` | Pictures the README shows |
+| `tests/` | Standard library contract tests and the opt-in Docker benchmarks behind the README comparison |
+| `.github/assets/` | README logo, benchmark dashboard and terminal screenshot. The latter two embed their PNGs in SVG frames for rounded corners on GitHub and PyPI |
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far, on GitHub and on PyPI |
@@ -168,6 +170,12 @@ A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extension
 
 `a0lite` → `core.kernel.main()` → `extensions.load()` imports every `extensions/*.py`, then the `extensions/*.py` of every plugin that is on, each once → `core.kernel.run(argv)`. Files starting with `_` are not loaded on their own; they are helpers for their siblings. An extension that fails to import is reported on stderr and boot continues; whatever the file registered before the failing line stays registered.
 
+### Lifetimes
+
+- The process loads settings and extensions once. Exit and reload share `extensions.commands.shutdown`.
+- `extensions.chat` owns the current chat, its files and its background tasks. Prepare a replacement before ending the current chat. Each extension releases its own resources on `chat.end`.
+- `core.kernel.answer` serializes turns. `extensions.agent` owns the conversation and the work of a turn. A turn can finish, fail or be interrupted without ending the chat.
+
 ### Installation
 
 `install.sh` puts a copy of A0 Lite into `~/.a0lite/app`, gets uv if it is missing (into `~/.a0lite/bin`), lets uv install a portable Python into `~/.a0lite/python` and the virtual environment into `~/.a0lite/app/.venv` showing what uv says only when that fails, and writes the launcher `a0lite` into `~/.local/bin`, or into `/usr/local/bin` where the shell does not search `~/.local/bin` but searches that and the user may write there, as root may, so the command works at once. It also links `a0` to that launcher, beside it, unless an `a0` already exists there or anywhere on `PATH`: the short name is shared with other Agent Zero tools (`a0cli`), and whichever is installed first keeps it, so docs and messages always name the command `a0lite`; only the README says `a0`, as the user wants it, and the installer's last line, `Run with command:`, when the link is its own. Where the shell does not search the launcher's folder, that line names the launcher by its full path, which works as it is, and the line above says what to add to `PATH`. The copy comes from the folder the script sits in when it is run as a file inside an A0 Lite checkout (without `.git`, `.venv`, `.env`, `tmp`, `build`, `dist` and caches); otherwise, as when piped from `https://a0lite.agent-zero.ai/install.sh`, it is the latest release on GitHub (`agent0ai/a0lite`), or the one `A0LITE_VERSION` names. The copy is made beside the installation and takes its place once it is whole; the virtual environment of an installation that was there stays and uv brings it up to date. The installed copy is independent of the checkout, which runs directly with `uv run python -m a0lite`. `A0LITE_HOME`, `A0LITE_BIN`, the launcher's folder, and `A0LITE_REPO` override the defaults. Config that lies in `~/.a0lite` itself, where it was before there was `~/.a0lite/config`, is moved into the global root. It targets POSIX shells; Windows is not covered.
@@ -205,6 +213,6 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 | [a0lite/core/AGENTS.md](a0lite/core/AGENTS.md) | The kernel: the extension system contract, config roots and trust, config, plugins that are on |
 | [a0lite/extensions/AGENTS.md](a0lite/extensions/AGENTS.md) | Bundled extensions and the rules for writing any extension |
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
-| [tests/AGENTS.md](tests/AGENTS.md) | Tests |
+| [tests/AGENTS.md](tests/AGENTS.md) | Contract tests and benchmarks |
 
-Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `assets/`, `.gitignore`.
+Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `.github/assets/`, `.gitignore`.

@@ -5,7 +5,6 @@ It brings the provider `codex`, and serves any provider with `"api": "codex"`. T
 
 import asyncio
 import base64
-import copy
 import json
 import time
 import urllib.error
@@ -19,7 +18,7 @@ from extensions import chat, llm
 from extensions.input import Box, draw, run
 
 
-PRESET = {  # the provider this plugin brings
+PRESET = {
     "title": "OpenAI Codex",
     "description": "ChatGPT Plus/Pro subscription",
     "url": "https://chatgpt.com/backend-api/codex",
@@ -93,13 +92,6 @@ async def login() -> bool:
         waiting.cancel()
 
 
-@after("core.config.load")
-def preset(call: Call) -> None:
-    """The provider `codex` is there without being configured; what the config says of it stands."""
-    if call.exception is None:
-        call.result = config.merge({"providers": {"codex": copy.deepcopy(PRESET)}}, call.result)
-
-
 @after("extensions.model.choose_provider")
 async def sign_in(call: Call) -> None:
     """Choosing the provider in the dialog signs in, unless the user keeps a sign-in that is there."""
@@ -167,7 +159,9 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
     """`POST /responses`, streamed. Nothing is stored there, so the reasoning comes back encrypted and is sent again."""
     llm.usage.clear()
     system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
-    asked = {"model": model, "instructions": system, "input": items(messages), "stream": True, "store": False}
+    asked = {"model": model, "input": items(messages), "stream": True, "store": False}
+    if system and "instructions" not in provider.body:  # GPT-6.2+ appends instructions after the cacheable input
+        asked["input"].insert(0, {"role": "developer", "content": system})
     if tools:
         asked["tools"] = [{"type": "function", **tool["function"]} for tool in tools]
     body = {**asked, "include": ["reasoning.encrypted_content"], **provider.body}
@@ -197,4 +191,5 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
     return llm.thought(reply, "\n\n".join(piece.get("text", "") for item in reasoning for piece in item.get("summary") or []))
 
 
+llm.PRESETS["codex"] = PRESET
 llm.APIS["codex"] = responses

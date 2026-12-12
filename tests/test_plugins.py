@@ -106,6 +106,15 @@ class PluginsTest(unittest.IsolatedAsyncioTestCase):
         tips.show()
         self.assertEqual(self.written[-1].split("\n")[0], "My own tip")
 
+    def test_session_start_uses_the_plugins_loaded_at_boot(self):
+        self.write(".a0lite/config/.a0lite/config.json", '{"plugins": {"a0lite/goal": true, "acme/missing": true, "a0lite/gemini": false}}')
+        manager = self.load()
+        self.assertNotIn("gemini", config.load()["providers"])
+        with mock.patch.object(manager.box, "on_terminal", return_value=True), mock.patch.object(manager.plugins, "found", side_effect=AssertionError):
+            manager.missing(None)
+        self.assertIn("plugins install acme/missing", self.written[0])
+        self.assertNotIn("a0lite/goal", self.written[0])
+
     def test_what_is_off_brings_nothing_and_the_closest_copy_is_the_whole_plugin(self):
         self.write(".a0lite/config/.a0lite/plugins/acme/tools/extensions/ext.py", "LEVEL = 'home'")
         self.write(".a0lite/config/.a0lite/plugins/acme/tools/helpers/old.py")
