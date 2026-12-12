@@ -258,7 +258,7 @@ text = await run(Box(label="Chat name"))
 - Calls to one session take turns in the order they came (`Shell.turn`), as a shell runs one thing at a time; calls to different sessions run side by side.
 - The result is a `Result`: well on exit code 0, badly on any other, when the shell exited or the command was refused, and going on when control went back early. When the turn is interrupted, Ctrl+C is typed into the shell for what runs there, and the output so far goes on with the `CancelledError`, as `tools.run` expects it.
 - `syntax` colors the text of the tool's steps (`@after` of `progress.tint`), split by `WORDS`: what is run in `blue`, at the start and behind `|`, `;`, `(` and `&&`, options in `purple`, quoted text in `green`, the rest `muted`.
-- Shells end with their chat (`extensions.chat.new`, `.load`), before `/reload` and with the process: SIGHUP, which bash passes on to what it started, then SIGKILL.
+- Shells end with their chat (`extensions.chat.new`, `.load`), before `/reload` and with the process: SIGHUP, which bash passes on to what it started, then SIGKILL. The tool's description tells the model so, and to detach a service with `nohup`, which survives it.
 - POSIX only.
 
 ### Compaction (`compact.py`)
