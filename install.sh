@@ -1,5 +1,5 @@
 #!/bin/sh
-# A0 Lite installer and updater: copy A0 Lite into ~/.a0lite/app -> uv -> portable Python and venv -> `a0lite` command where the shell finds it, and `a0` when that name is free.
+# A0 Lite installer and updater: copy A0 Lite into ~/.a0lite/app -> uv -> Python and venv -> `a0lite` command where the shell finds it, and `a0` when that name is free.
 # The copy comes from the folder this script sits in when that is A0 Lite, otherwise from the latest release on GitHub, or the one A0LITE_VERSION names.
 # An installation that is there is replaced; its virtual environment stays and is brought up to date.
 set -eu
@@ -38,7 +38,7 @@ if ! command -v uv >/dev/null; then
 fi
 
 echo "Installing Python environment..."
-OUT="$(UV_PYTHON_INSTALL_DIR="$A0LITE_HOME/python" UV_PYTHON_PREFERENCE=only-managed uv sync --project "$APP" --frozen --no-dev --no-install-project 2>&1)" || { echo "$OUT" >&2; exit 1; }  # what uv says matters when it fails
+OUT="$(UV_PYTHON_INSTALL_DIR="$A0LITE_HOME/python" UV_PYTHON_PREFERENCE=managed uv sync --project "$APP" --frozen --no-dev --no-install-project 2>&1)" || { echo "$OUT" >&2; exit 1; }  # what uv says matters when it fails
 
 mkdir -p "$BIN"
 printf '#!/bin/sh\nexec "%s/.venv/bin/python" "%s/a0lite/__main__.py" "$@"\n' "$APP" "$APP" > "$BIN/a0lite"
