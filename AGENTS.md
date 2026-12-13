@@ -143,7 +143,7 @@ A config root is a folder that may contain `extensions/`, `plugins/`, `skills/`,
 1. for the working directory and then every parent directory up to `/`: the user's own root for that folder, `~/.a0lite/config/<the folder's path>/.a0lite`, and then the folder's own `.a0lite`, where the user trusts the folder
 2. the installation: the folder `a0lite/` of `~/.a0lite/app`, of the checkout when run from one, or of the Python environment A0 Lite was installed into
 
-`~/.a0lite/config` mirrors the file system: the `.a0lite` in it at a folder's path is the user's own config root for that folder, and the one at its top, `~/.a0lite/config/.a0lite`, is for `/` and so for every folder: the global root. All config that is the user's own lives in this one tree; a folder's `.a0lite` is what a project shares, written by hand or by the agent and committed with it, and A0 Lite does not write there. The user's own root for a folder is closer than the folder's `.a0lite`, so a personal setting wins over a shared one and nothing needs to be ignored by git.
+`~/.a0lite/config` mirrors the file system: the `.a0lite` in it at a folder's path is the user's own config root for that folder, and the one at its top, `~/.a0lite/config/.a0lite`, is for `/` and so for every folder: the global root. Personal folder settings live in this one tree; a folder's `.a0lite` is what a project shares, written by hand or by the agent and committed with it, and A0 Lite does not write there. The user's own root for a folder is closer than the folder's `.a0lite`, so a personal setting wins over a shared one and nothing needs to be ignored by git.
 
 Project `.a0lite`, `AGENTS.md` and `.agents/skills` require the user's trust in their folder. Instructions and skills guide the agent, and `.a0lite` can run code. Answers are kept in `~/.a0lite/trust.json` by path.
 
@@ -151,7 +151,9 @@ Skills shared with other agents live in `.agents/skills/<name>/SKILL.md` along t
 
 `a0lite init` gives the working directory a config of its own: the user's own root for it, with `extensions/` and `skills/`. `a0lite init shared` creates `.a0lite` in the directory itself, to share, and trusts it.
 
-Settings are JSON, because the standard library reads and writes it. The `config.json` files of all roots are merged key by key, and so are their `.env` files; the closest root wins. A process reads them when it starts and keeps the result: a setting changed by another process, or by hand, applies from the next start or `/reload` (Zen 14). A process whose `core.config.readonly` is set saves nothing: what it changes is its own. Secrets live in `.env` and `config.json` refers to them as `$NAME`. Settings that A0 Lite saves go to the user's own root for the closest folder that has any root, and to the global root when there is none; secrets always go to the `.env` of the global root. `core/config.py` owns all of this.
+Settings are JSON, because the standard library reads and writes it. The `config.json` files of all roots are merged key by key, and so are their `.env` files; the closest root wins. A process reads them when it starts and keeps the result: a setting changed by another process, or by hand, applies from the next start or `/reload` (Zen 14). Secrets live in `.env` and `config.json` refers to them as `$NAME`. Settings that A0 Lite saves go to the user's own root for the closest folder that has any root, and to the global root when there is none; secrets normally go to the `.env` of the global root. `core/config.py` owns all of this.
+
+Launch options precede the command. `--config='{"model":"..."}'` merges a JSON object for this process only. Later explicit edits save normally. `--isolated` inherits the same settings, saves launch overrides immediately and directs settings and secrets to `chats/<id>/config.json` and `.env`. Resuming that chat restores its layer. Only settings and secrets are isolated. Project trust, plugin installation and shell permissions are unchanged. Treat the chat folder as private.
 
 ### Imports
 
@@ -170,7 +172,7 @@ A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extension
 
 ### Boot
 
-`a0lite` → `core.kernel.main()` → `extensions.load()` imports every `extensions/*.py`, then the `extensions/*.py` of every plugin that is on, each once → `core.kernel.run(argv)`. Files starting with `_` are not loaded on their own; they are helpers for their siblings. An extension that fails to import is reported on stderr and boot continues; whatever the file registered before the failing line stays registered.
+`a0lite` → `core.kernel.main()` → `extensions.load(argv)` imports every root’s `extensions/*.py`, applies launch settings through `extensions.configure(argv)`, then imports the `extensions/*.py` of every plugin that is on, each once → `core.kernel.run(argv)`. Files starting with `_` are not loaded on their own; they are helpers for their siblings. An extension that fails to import is reported on stderr and boot continues; whatever the file registered before the failing line stays registered.
 
 ### Lifetimes
 
@@ -188,7 +190,7 @@ The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main
 
 `A0LITE_HOME` replaces `~/.a0lite` for this process and its children. Each instance has its own config, secrets, chats, trust, sessions and global plugins. Shared skills in `~/.agents/skills` follow `HOME` across instances.
 
-`~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, the sockets of running sessions in `sessions`, `trust.json`) and, in `config`, all config that is the user's own.
+`~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, the sockets of running sessions in `sessions`, `trust.json`) and, in `config`, the user’s personal folder settings.
 
 ## Developing A0 Lite
 

@@ -78,7 +78,17 @@ class AcpTest(unittest.TestCase):
     def ask(self, agent: subprocess.Popen, method: str, **params) -> dict:
         return self.answer(agent, self.send(agent, method, **params))[0]
 
-    def test_sessions_run_side_by_side_each_with_its_model_and_nothing_is_saved(self):
+    def test_isolated_message_runs_in_a_child_session(self):
+        env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(self.home / ".a0lite"), A0LITE_SESSION="parent")
+        env.pop("TEST_SCOPE", None)
+        result = subprocess.run([sys.executable, ENTRY, "--isolated", '--config={"model":"child"}', "message", "go"],
+                                cwd=self.home, env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        chat, = (self.home / ".a0lite/chats").iterdir()
+        self.assertIn(f"child: {chat.name} in {self.home} global", result.stdout)
+        self.assertEqual(json.loads(self.config.read_text()), self.settings)
+
+    def test_sessions_run_side_by_side_each_with_its_own_saved_model(self):
         agent = self.client()
         self.assertEqual(self.ask(agent, "initialize", protocolVersion=1)["result"]["agentCapabilities"]["sessionCapabilities"], {"resume": {}})
         one, two = (self.ask(agent, "session/new", cwd=str(self.home / folder), mcpServers=[])["result"] for folder in ("work", ""))
@@ -112,7 +122,7 @@ class AcpTest(unittest.TestCase):
         agent = self.client()  # another one goes on with the chat
         self.assertEqual(self.ask(agent, "session/resume", sessionId=one, cwd=str(self.home / "work"), mcpServers=[])["result"]["sessionId"], one)
         done, updates = self.answer(agent, self.send(agent, "session/prompt", sessionId=one, prompt=[{"type": "text", "text": "go"}]))
-        self.assertEqual(updates[-1]["update"]["content"]["text"], f"users: {one} in {self.home / 'work'} local")
+        self.assertEqual(updates[-1]["update"]["content"]["text"], f"org/other: {one} in {self.home / 'work'} local")
         messages = (self.home / ".a0lite/chats" / one / "messages.jsonl").read_text().splitlines()
         self.assertEqual([json.loads(line)["role"] for line in messages], ["system", *["user", "assistant", "tool", "assistant"] * 2])
 

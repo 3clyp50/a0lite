@@ -34,6 +34,8 @@ def found() -> dict[str, Plugin]:
 def enabled() -> list[Plugin]:
     """The plugins that are on: `plugins` in the config says so by name, and the plugin's own `disabled` where it does not."""
     toggles = config.load().get("plugins", {})
+    if not isinstance(toggles, dict):
+        raise ValueError("plugins must be a JSON object")
     return [plugin for plugin in found().values() if toggles.get(plugin.name, not plugin.meta.get("disabled"))]
 
 

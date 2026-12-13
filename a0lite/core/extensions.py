@@ -137,13 +137,31 @@ def package(name: str, folders: list[Path]) -> None:
         setattr(sys.modules[parent], child, module)  # so `import a.b` gives an `a` that has `b`
 
 
-def load() -> None:
+@extensible
+def configure(argv: list[str]) -> None:
+    """Apply launch settings before selecting plugins."""
+
+
+def modules(name: str) -> None:
+    """Import the extension files of a package once, closest copy first for each name."""
+    folders = importlib.import_module(name).__path__
+    files = [file for folder in reversed(folders) for file in sorted(Path(folder).glob("[!_]*.py"))]  # the furthest root first
+    for stem in dict.fromkeys(file.stem for file in files):  # each name once: the import finds the closest file
+        try:
+            importlib.import_module(f"{name}.{stem}")
+        except Exception as e:
+            print(f"a0lite: extension {name}.{stem} failed to load: {e!r}", file=sys.stderr)
+
+
+def load(argv: list[str] | None = None) -> None:
     """Import every extension module of the hierarchy once; each registers itself via @before / @after."""
     from core import paths, plugins  # here, as they are built on this module
 
     package("extensions", [root / "extensions" for root in paths.roots()])  # one namespace across all roots
     package("plugins", [])
-    packages = ["extensions"]
+    modules("extensions")
+    configure(argv if argv is not None else [])
+    packages = []
     plugins.loaded[:] = plugins.enabled()
     for plugin in plugins.loaded:  # one folder each: a plugin is never mixed from several roots
         author, repo = plugin.name.split("/")
@@ -153,10 +171,4 @@ def load() -> None:
         if (plugin.path / "extensions").is_dir():
             packages.append(f"plugins.{author}.{repo}.extensions")
     for name in packages:
-        folders = importlib.import_module(name).__path__
-        files = [file for folder in reversed(folders) for file in sorted(Path(folder).glob("[!_]*.py"))]  # the furthest root first
-        for stem in dict.fromkeys(file.stem for file in files):  # each name once: the import finds the closest file
-            try:
-                importlib.import_module(f"{name}.{stem}")
-            except Exception as e:
-                print(f"a0lite: extension {name}.{stem} failed to load: {e!r}", file=sys.stderr)
+        modules(name)

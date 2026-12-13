@@ -2,7 +2,7 @@
 
 A chat lives in `~/.a0lite/chats/<id>/`: `meta.json`, `scrollback.jsonl` (what was written and what the
 user sent, in order) and `inputs.json` (the last inputs, for Up and Down). It is written to disk
-with its first message, not before.
+with its first message, or at once when isolated.
 """
 
 import asyncio
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from core import config, kernel, paths, ui
 from core.commands import command
-from core.extensions import Call, after, before, extensible
+from core.extensions import UNSET, Call, after, before, extensible
 
 from . import input as box
 
@@ -29,6 +29,45 @@ events: list[dict] = []  # its scrollback in order: {"kind": "out" | "err" | "in
 saved = False  # whether the chat is on disk
 first = ""  # a command the resumed session runs when it is up
 tasks: set[asyncio.Task] = set()  # work that belongs to this chat, beyond any one turn
+isolated = False  # --isolated follows the process across chats
+overrides: dict = {}
+
+
+def identifier() -> str:
+    """A fresh chat id."""
+    return "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(10))
+
+
+@extensible
+def launch(argv: list[str], isolate: bool, values: dict) -> None:
+    """Select the launch layer before plugin discovery. Only an opened chat writes it."""
+    global isolated, overrides
+    isolated = isolate
+    command, _, args = " ".join(argv).strip().partition(" ")
+    if command.lstrip("/-") == "resume":
+        id = args.strip().partition(" ")[0]
+        if id.isalnum() and (root := layer(id)):
+            config.select(root, config.read(root / "config.json"))
+    elif isolated:
+        id = identifier()
+        config.select(layer(id), {})
+
+        @before("core.kernel.run", order=2)  # after trust
+        def open_chat(call: Call) -> None:
+            if call.result is UNSET:
+                new(id)
+
+    if values:
+        config.save(values, persist=False)
+        if isolated or config.local:
+            overrides = values
+
+
+@extensible
+def layer(id: str) -> Path | None:
+    """An explicit --isolated or a saved config makes this chat its own writable layer."""
+    root = paths.HOME / "chats" / id
+    return root if isolated or (root / "config.json").is_file() else None
 
 
 class Recorder:
@@ -90,19 +129,23 @@ def end() -> None:
 @extensible
 def switch(path: Path | None, info: dict, scrollback: list[dict], inputs: list[str]) -> None:
     """Make a chat current. Extensions read their files before the switch and reset their state after it."""
-    global saved
-    end()  # piped input has a conversation even without metadata
+    global saved, overrides
+    with config.switching(layer(info["id"]), overrides):
+        end()
+    overrides = {}
     meta.update(info)
     events[:] = scrollback
     box.history[:] = inputs
     saved = path is not None
+    if config.local and not saved:
+        save()
 
 
 @extensible
-def new() -> None:
-    """Open an empty chat in memory."""
+def new(id: str = "") -> None:
+    """Open an empty chat."""
     info = dict(
-        id="".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(10)),
+        id=id or identifier(),
         created=time.strftime("%Y-%m-%d %H:%M:%S"),
         cwd=str(Path.cwd()),
     )
@@ -120,7 +163,7 @@ def record(kind: str, text: str) -> None:
 
 @extensible
 def save() -> None:
-    """Write the chat to disk, starting with the first accepted message."""
+    """Write the chat to disk."""
     global saved
     config.write(folder() / "inputs.json", json.dumps(box.history[-INPUTS:], indent=2))
     if not saved:
@@ -259,11 +302,14 @@ async def resume(args: str) -> None:
     return await (kernel.start() if running else kernel.session())
 
 
-@before("extensions.commands.reload", order=-1)  # while the chat is still whole
+@before("extensions.commands.restart")
 def stay(call: Call) -> None:
     """A reload goes on with the chat, when it is on disk; a command it was given is run in it."""
     if saved:
-        call.args = (f"resume {meta['id']} {call.args[0]}".strip(),)
+        argv = call.args[0]
+        argv[:0] = ["resume", meta["id"]]
+        if isolated:
+            argv.insert(0, "--isolated")
 
 
 @after("core.kernel.start", order=1000)  # after the session is listening
@@ -285,7 +331,7 @@ def begin(call: Call) -> None:
         sys.stdout, sys.stderr = Recorder(sys.stdout, "out"), Recorder(sys.stderr, "err")
     if not meta:
         new()
-    elif saved:
+    elif saved and events:
         redraw()
 
 

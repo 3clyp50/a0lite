@@ -23,7 +23,7 @@ Agent Zero’s extension system, plugins and code execution, rebuilt into the sm
 - **One tool, the terminal.** More efficiency, freedom, power.
 - **Zero runtime dependencies.** A0 Lite runs on the Python standard library.
 - **Extensible all the way down.** Extensions can wrap or replace core functions and extend each other.
-- **Settings at every level.** Configure globally, per project or per folder. The closest setting wins.
+- **Settings at every level.** Configure globally, per folder or per chat. The closest setting wins.
 - **Zero telemetry.** Your agent, not ours.
 
 <p align="center">
@@ -44,6 +44,22 @@ pip install a0lite
 ```
 
 Then run `a0` or `a0lite`.
+
+## Launch settings
+
+Pass a JSON object before the command to override settings for one process. Later edits still save normally.
+
+```sh
+a0lite --config='{"model":"my-model"}'
+```
+
+Add `--isolated` to save those overrides immediately and keep subsequent edits and secrets in the chat folder. `a0lite resume <id>` restores them. A standalone message waits for the answer.
+
+```sh
+a0lite --isolated --config='{"model":"my-model"}' message "Review the changes"
+```
+
+The child inherits your settings and shell permissions. Keep chat folders private. They can contain a `.env` file.
 
 ## A0 Lite vs Pi
 

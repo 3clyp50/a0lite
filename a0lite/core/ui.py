@@ -30,6 +30,22 @@ COLORS = {  # SGR codes by role, shared by all extensions
 
 
 @extensible
+def number(count: int) -> str:
+    """A count in at most three places before the suffix, rounded half up."""
+    if count < 1000:
+        return str(count)
+    for power, unit in enumerate("KMBTQ", 1):
+        scale = 1000 ** power
+        whole = (count + scale // 2) // scale
+        tenths = (10 * count + scale // 2) // scale
+        if tenths < 100:
+            return f"{tenths / 10:.1f}{unit}"
+        if whole < 1000:
+            return f"{whole}{unit}"
+    return f"{count:.0e}"
+
+
+@extensible
 def paint(text: str, color: str, bold: bool = False) -> str:
     """Text in a color from COLORS, or in the SGR codes given in place of a name, plain when stdout is not a terminal."""
     if not sys.stdout.isatty():

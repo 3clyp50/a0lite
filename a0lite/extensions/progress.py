@@ -55,10 +55,6 @@ ticker: asyncio.Task | None = None
 works = 0  # of the model that run, one inside the other: the outermost is the response
 
 
-def short(count: int) -> str:
-    return f"{count // 1000}k" if count >= 1000 else str(count)
-
-
 def span(seconds: float) -> str:
     minutes, seconds = divmod(int(seconds), 60)
     return f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
@@ -164,7 +160,11 @@ def line(text: str, final: bool = False) -> str:
     else:
         head = shine(text + "...", time.monotonic())
     facts = [time.strftime("%H:%M") * final, model, span((held if doing in ENDS else time.monotonic()) - started)]
-    facts += [f"↻{tokens[0]}" * bool(tokens[0]), f"↑{short(tokens[1])} ↓{short(tokens[2])}" * any(tokens[1:])]
+    requests, sent, received = tokens
+    if requests:
+        facts.append(f"↻{ui.number(requests)}")
+    if sent or received:
+        facts.append(f"↑{ui.number(sent)} ↓{ui.number(received)}")
     return f"{head} {ui.paint(' '.join(filter(None, facts)), 'muted')}"
 
 

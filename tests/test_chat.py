@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,88 @@ class ChatTest(unittest.TestCase):
         import extensions.chat as chat
 
         self.chat = chat
+
+    def test_launch_settings(self):
+        file = paths.personal() / "config.json"
+        file.parent.mkdir(parents=True)
+        file.write_text('{"provider":"openrouter","model":"default"}')
+        env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(paths.HOME))
+        env.pop("A0LITE_SESSION", None)
+
+        def run(*args, text="", ok=True):
+            result = subprocess.run([sys.executable, paths.ROOT / "__main__.py", *args], input=text, capture_output=True, text=True, env=env, timeout=10)
+            self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+            return result.stdout if ok else result.stderr
+
+        for bad in ("[]", "{"):
+            self.assertIn("--config", run("--isolated", "--config=" + bad, ok=False))
+        self.assertIn("running session", run("--session=parent", "--isolated", "model", ok=False))
+        self.assertIn("No chat", run("--isolated", '--config={"model":"private"}', "resume", "missing", ok=False))
+        self.assertFalse((paths.HOME / "chats").exists())
+        self.assertEqual(run('--config={"model":"temporary"}', "model"), "temporary\n")
+        run('--config={"model":"temporary"}', "verbosity", "minimal")
+        self.assertEqual(json.loads(file.read_text()), {"provider": "openrouter", "model": "default", "verbosity": "minimal"})
+        normal = file.read_text()
+        values = {"model": "private", "plugins": {"a0lite/goal": False}}
+        run("--isolated", "--config=" + json.dumps(values))
+        folder, = (paths.HOME / "chats").iterdir()
+        local = folder / "config.json"
+        self.assertEqual(json.loads(local.read_text()), values)
+        self.assertIn("/goal ", run("help"))
+        self.assertNotIn("/goal ", run("resume", folder.name, "help"))
+        self.assertEqual(run("resume", folder.name, "model"), "private\n")
+        run("resume", folder.name, "model", "changed")
+        self.assertEqual(json.loads(local.read_text()), dict(values, model="changed"))
+        self.assertEqual(file.read_text(), normal)
+
+    def test_switch_restores_settings_and_secrets(self):
+        chat = self.chat
+        with mock.patch.dict(os.environ, TEST_SECRET="base"), mock.patch.dict(config.started, {}, clear=True):
+            chat.new()
+            chat.save()
+            normal = chat.folder()
+            chat.isolated = True
+            chat.new()
+            private = chat.folder()
+            from extensions import commands as builtins
+
+            with mock.patch.object(os, "execve") as execute:
+                builtins.restart([])
+                self.assertEqual(execute.call_args.args[1][-3:], ["--isolated", "resume", private.name])
+            chat.isolated = False
+            chat.load(private.name)
+            config.set_env("TEST_SECRET", "private")
+            config.save({"model": "private"})
+            self.assertEqual((private / ".env").stat().st_mode & 0o777, 0o600)
+            self.assertFalse((paths.personal() / ".env").exists())
+
+            for name, bad in ((".env", "BAD=\0"), ("config.json", "[]")):
+                (normal / "config.json").write_text("{}")
+                file = normal / name
+                file.write_text(bad)
+                with self.assertRaises(ValueError):
+                    chat.load(normal.name)
+                file.unlink()
+                self.assertEqual((chat.folder(), config.closest(), os.environ["TEST_SECRET"]), (private, private, "private"))
+
+            @extensions.after("extensions.chat.end")
+            def closing(call):
+                if os.environ["TEST_SECRET"] == "private":
+                    config.save({"closed": True})
+                    config.set_env("ON_CLOSE", "private")
+
+            chat.load(normal.name)
+            self.assertTrue(config.read(private / "config.json")["closed"])
+            self.assertIn("ON_CLOSE=private", (private / ".env").read_text())
+            self.assertNotIn("closed", config.load())
+            self.assertNotIn("ON_CLOSE", os.environ)
+            self.assertFalse((paths.personal() / ".env").exists())
+            self.assertEqual(os.environ["TEST_SECRET"], "base")
+            self.assertNotIn("model", config.load())
+            chat.load(private.name)
+            self.assertEqual((os.environ["TEST_SECRET"], config.load()["model"]), ("private", "private"))
+            chat.new()
+            self.assertEqual(config.closest(), paths.personal())
 
     def test_chat_is_saved_with_the_first_message_and_loads_again(self):
         chat = self.chat

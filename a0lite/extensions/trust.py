@@ -1,5 +1,7 @@
 """Trust: use project instructions, config and skills only with the user's consent."""
 
+import sys
+
 from core import paths, ui
 from core.commands import command
 from core.extensions import UNSET, Call, before
@@ -22,7 +24,7 @@ async def ask(call: Call) -> None:
     for project in new if answer else ():  # left without an answer: asked again next time
         paths.set_trust(project, answer == "trust")
     if answer == "trust":
-        commands.reload(" ".join(argv))  # what was asked for starts again, with the folders in use
+        commands.restart(sys.argv[1:])  # what was asked for starts again, with the folders in use
 
 
 @command("trust", "Use this project's AGENTS.md, .a0lite and .agents/skills", options={"off": "Take the trust back"})

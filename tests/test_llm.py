@@ -606,8 +606,12 @@ for i in range(5):
             await session.serve(None)
             self.assertTrue(session.running(chat.meta["id"]))
             with contextlib.redirect_stdout(io.StringIO()) as printed, contextlib.redirect_stderr(io.StringIO()):
-                code = await kernel.run(["--session=" + chat.meta["id"], "ping", "x"])
-                missing = await kernel.run(["--session=nobody", "ping"])
+                argv = ["--session=" + chat.meta["id"], "ping", "x"]
+                extensions.configure(argv)
+                code = await kernel.run(argv)
+                argv = ["--session=nobody", "ping"]
+                extensions.configure(argv)
+                missing = await kernel.run(argv)
             chat.end()
             return code, missing, printed.getvalue()
 
@@ -633,13 +637,13 @@ for i in range(5):
         self.assertEqual(request(1500, 1000), "↺ 100%")  # all 1000 sent before; the reply and what is new are no miss
         self.assertEqual(request(2000, 0), "↺ 40%")  # a miss: 1000 of 1000 + 1500
         self.assertEqual(request(2100, None), "↺ 40%")  # a provider that does not say
-        self.assertEqual(compact.report()[-2:], ["Last request    0% 0k of 1k", "Conversation   40% 1k of 2k"])
+        self.assertEqual(compact.report()[-2:], ["Last request    0% 0 of 1.5K", "Conversation   40% 1.0K of 2.5K"])
         self.assertIn("cache", statusline.arranged()[1])  # counted, and shown only once the user turns it on
         with mock.patch.object(statusline, "items", wraps=statusline.items) as items:
             box.refresh()
             items.assert_called_once()
         self.assertNotIn("↺ 40%", "".join(box.above(box.Box())))
-        self.assertRegex(box.above(box.Box())[0], r"^\S+m/\x1b\[39;2m\S+/work\x1b\[22m  \S+m⊞\x1b\[39;2m 0k\x1b\[22m$")  # the status line: an item's mark stands out
+        self.assertRegex(box.above(box.Box())[0], r"^\S+m/\x1b\[39;2m\S+/work\x1b\[22m  \S+m⊞\x1b\[39;2m 0\x1b\[22m$")  # the status line: an item's mark stands out
         chat.end()
         self.assertEqual(statusline.items()["cache"].text, "")
         self.assertNotIn("Prompt cache", "\n".join(compact.report()))
@@ -701,7 +705,7 @@ for i in range(5):
         self.assertEqual(told, ["began", "Compacting", {"prompt_tokens": 7}, None])
         self.assertEqual([message["role"] for message in agent.messages], ["system", "user"])
         self.assertTrue(agent.messages[1]["content"].endswith("the summary"))
-        self.assertRegex("".join(written[-2:]), r"^Context compacted \d+k to \d+k tokens\n✔ Done .* ↻1 ↑7 ↓0$")  # with the line of a response
+        self.assertRegex("".join(written[-2:]), r"^Context compacted \d+ to \d+ tokens\n✔ Done .* ↻1 ↑7 ↓0$")  # with the line of a response
 
 
 if __name__ == "__main__":

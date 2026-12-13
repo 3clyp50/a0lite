@@ -1,9 +1,9 @@
 """The prompt cache: how much of what the provider had already seen of the conversation it took from its cache."""
 
+from core import ui
 from core.extensions import Call, after
 
 from . import llm
-from .compact import short
 from .statusline import Item
 
 seen = 0  # tokens of the last request: what the provider can have cached when the next one comes, a reply is not
@@ -41,7 +41,7 @@ def report(call: Call) -> None:
     if known:
         call.result += ["", "Prompt cache hits, of the tokens the provider had seen before:"]
         for name, (of, hit) in ("Last request", last), ("Conversation", (known, cached)):
-            call.result.append(f"{name}  {100 * hit // of:>3}% {short(hit)} of {short(of)}")
+            call.result.append(f"{name}  {100 * hit // of:>3}% {ui.number(hit)} of {ui.number(of)}")
 
 
 @after("extensions.statusline.items", order=-1)

@@ -14,13 +14,14 @@ import socket
 from pathlib import Path
 from typing import Callable
 
-from core import commands, paths, ui
+from core import commands, config, paths, ui
 from core.commands import command
 from core.extensions import Call, after, before, extensible
 
 from . import chat
 from . import input as box
 
+target = ""  # the session to which this process sends its command
 FOLDER = paths.HOME / "sessions"
 LIMIT = 16 * 2**20  # bytes one message may have
 server: asyncio.Server | None = None  # what this session listens with
@@ -106,14 +107,38 @@ async def send(id: str, line: str) -> int:
     return reply["code"]
 
 
+@before("core.extensions.configure")
+def launch(call: Call) -> None:
+    """Route one launch to a running session or configure this process before loading plugins."""
+    global target
+    argv = call.args[0]
+    command, overrides = [], None
+    named, isolated = None, False
+    for arg in argv:
+        if arg.startswith("--session="):
+            named = arg.partition("=")[2]
+        elif not command and arg == "--isolated":
+            isolated = True
+        elif not command and arg.startswith("--config="):
+            overrides = config.merge(overrides or {}, config.parse(arg.partition("=")[2], "--config"))
+        elif not command and (arg == "--config" or arg.startswith("--isolated=")):
+            raise ValueError("Use --isolated or --config='{...}'")
+        else:
+            command.append(arg)
+    argv[:] = command
+    if isolated or overrides is not None:
+        if named:
+            raise ValueError("Launch options cannot change a running session")
+        os.environ.pop("A0LITE_SESSION", None)
+    target = os.environ.get("A0LITE_SESSION", "") if named is None else named
+    if not target or not command:
+        chat.launch(command, isolated, overrides or {})
+
+
 @before("core.kernel.run")
 async def forward(call: Call) -> None:
-    """A command goes to the session named by `--session=<id>` or A0LITE_SESSION; without one it runs here."""
-    named = [arg.partition("=")[2] for arg in call.args[0] if arg.startswith("--session=")]
-    argv = [arg for arg in call.args[0] if not arg.startswith("--session=")]
-    call.args = (argv,)
-    if argv and (id := named[-1] if named else os.environ.get("A0LITE_SESSION", "")):
-        call.result = await send(id, " ".join(argv))
+    if target and call.args[0]:
+        call.result = await send(target, " ".join(call.args[0]))
 
 
 @before("core.ui.write", order=-1000)  # ahead of all that reacts to output on the screen

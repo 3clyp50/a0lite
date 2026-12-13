@@ -141,7 +141,7 @@ class ExtensionsTest(unittest.TestCase):
         after("core.kernel.message")(slow)
 
         async def both() -> None:
-            await asyncio.gather(kernel.answer("a"), kernel.answer("b"))  # the second waits for the first
+            await asyncio.gather(kernel.answer("a"), kernel.answer("b", strict=True))  # the second waits for the first
 
         asyncio.run(both())
         self.assertEqual(order, ["start a", "end a", "start b", "end b"])
@@ -302,6 +302,16 @@ class HierarchyTest(unittest.TestCase):
 
 
 class OutputTest(unittest.TestCase):
+    def test_compact_counts(self):
+        from core import ui
+
+        for count, text in (
+            (0, "0"), (7, "7"), (999, "999"), (1000, "1.0K"), (1050, "1.1K"),
+            (9949, "9.9K"), (9950, "10K"), (10_500, "11K"), (999_499, "999K"),
+            (999_500, "1.0M"), (3_706_000, "3.7M"), (10**9, "1.0B"), (10**12, "1.0T"), (10**15, "1.0Q"), (10**18, "1e+18"),
+        ):
+            self.assertEqual(ui.number(count), text, count)
+
     def test_marks_are_written_only_where_output_is_laid_out_and_marked_text_goes_out_whole(self):
         from core import ui
 

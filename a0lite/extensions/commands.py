@@ -21,6 +21,9 @@ def sort(call: Call) -> None:
 
 @command("help", "List commands", "?")
 def help(args: str) -> None:
+    ui.write("""Launch options before the command
+  --config='{"model":"..."}'   Override settings for this process
+  --isolated                   Save overrides, settings and secrets in the chat""")
     for cmd in list_commands().values():
         names = ", ".join("/" + name for name in (cmd.name, *cmd.aliases))
         ui.write(f"  {ui.paint(f'{names:<20}', 'highlight')} {cmd.description}" + f" [{' | '.join(cmd.options)}]" * bool(cmd.options))
@@ -70,8 +73,14 @@ atexit.register(shutdown, False)
 @extensible
 def reload(args: str) -> None:
     """Replace the process by a new one, started with these arguments: `chat.py` gives those that resume the chat."""
+    restart([args] if args else [])
+
+
+@extensible
+def restart(argv: list[str]) -> None:
+    """Restart with the given argument list."""
     shutdown(True)
-    os.execve(sys.executable, [sys.executable, sys.argv[0], *[args] * bool(args)], config.started)
+    os.execve(sys.executable, [sys.executable, sys.argv[0], *argv], config.started)
 
 
 @command("exit", "Exit A0 Lite", "quit")

@@ -117,18 +117,27 @@ def pause_now(args: str) -> None:
 
 
 @command("message", "Send the agent a message, also from outside the session: message <text>", options={"--queue": "Send it when the answer is done: --queue <text>"})
-def message(args: str) -> None:
+def message(args: str):
     """A message for the agent, as if it was entered: during an answer it joins the turn behind its next tool calls,
     or with `--queue` waits for the turn to end; otherwise it starts a turn. One from outside the session is marked."""
     flag, _, rest = args.partition(" ")
     text = (rest if flag == "--queue" else args).strip()
     if not text or not chat.meta:
         raise ValueError("Usage, inside a session: message [--queue] <text>")
+    if config.local and not session.server:
+        return once(text)
     text = text if session.local() else OUTSIDE + text
     if kernel.busy():
         (queued if flag == "--queue" else waiting).append(text)
     else:
         chat.start(send(text))
+
+
+async def once(text: str) -> None:
+    """Answer a standalone message before the isolated process exits."""
+    await kernel.start()
+    turn = await kernel.answer(text, strict=True)
+    await turn
 
 
 @command("stop", "Interrupt the answer that is being made")

@@ -44,10 +44,6 @@ def size() -> int:
     return tokens + estimate(agent.messages[known:])
 
 
-def short(tokens: int) -> str:
-    return f"{tokens // 1000}k"
-
-
 @extensible
 def summary(text: str) -> str:
     """What takes the place of the conversation: the model's summary inside `prompts/compaction-summary.md`.
@@ -69,7 +65,7 @@ async def summarize(instructions: str) -> None:
     agent.count(llm.usage)
     start = [agent.opening()] if agent.messages[0]["role"] == "system" else []  # the system prompt as things are now
     agent.restart([*start, {"role": "user", "content": summary(reply["content"])}])
-    ui.write(f"Context compacted {short(was)} to {short(size())} tokens")
+    ui.write(f"Context compacted {ui.number(was)} to {ui.number(size())} tokens")
 
 
 @before("core.kernel.message")
@@ -79,7 +75,7 @@ async def fit(call: Call) -> None:
     if agent.messages and size() + estimate([{"content": call.args[0]}]) >= limit:
         await compact()
     if size() + estimate([{"content": call.args[0]}]) >= limit:
-        raise RuntimeError(f"The message does not fit the context limit of {short(limit)} tokens. See /context.")
+        raise RuntimeError(f"The message does not fit the context limit of {ui.number(limit)} tokens. See /context.")
 
 
 @after("extensions.agent.more", order=-1)  # ahead of the messages that join there: they follow the summary
@@ -111,7 +107,7 @@ def forget(call: Call) -> None:
 
 @after("extensions.statusline.items", order=-3)
 def item(call: Call) -> None:
-    call.result["context"] = Item("⊞ " + short(size()), "Context size")
+    call.result["context"] = Item("⊞ " + ui.number(size()), "Context size")
 
 
 @command("compact", "Summarize the conversation to free context: compact [what to keep]")
@@ -141,13 +137,12 @@ def breakdown() -> list[tuple[str, int]]:
 def report() -> list[str]:
     """The lines `/context` writes: the size with the limits, then the breakdown. Extensions add theirs to the result."""
     now = limits()
-    lines = [f"{short(size())} used · compacts at {short(now['compact'])} · limit {short(now['limit'])}"]
+    lines = [f"{ui.number(size())} used · compacts at {ui.number(now['compact'])} · limit {ui.number(now['limit'])}"]
     lines += ["", "Estimated context window breakdown:"]
     parts = sorted(breakdown(), key=lambda part: -part[1])  # the largest first
     total, width = sum(tokens for _, tokens in parts) or 1, max(len(name) for name, _ in parts)
     for name, count in parts:
-        amount = short(count) if count >= 1000 else count
-        lines.append(f"{name:<{width}}  {round(100 * count / total):>3}% ~{amount}")
+        lines.append(f"{name:<{width}}  {round(100 * count / total):>3}% ~{ui.number(count)}")
     return lines
 
 

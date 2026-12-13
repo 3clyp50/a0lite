@@ -329,12 +329,12 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         progress.state("Thinking")
         progress.stream("\nOne\n\n```\ncode\n\n| a | b |\nmore\n```\n| a | b |\n|---|---|\n| 1 ")
         progress.flow()  # what is whole is written: not the end of the code and the table that may grow
-        self.assertRegex("\n".join(progress.rows()), r"^\na +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2k ↓40$")
+        self.assertRegex("\n".join(progress.rows()), r"^\na +b\n━+ +━+\n1 *\n\nWriting\.\.\. 0s ↻1 ↑2\.3K ↓40$")
         progress.end("Interrupted")
         said, row, code, table, ended = (text for text, *_ in self.written[-5:])  # written as they are, to be laid out for any window
         self.assertEqual((said, row), ("Looking.\n", "⬢ a long ^C" + "x" * 80 + ui.CUT + "  1m 15s"))
         self.assertEqual((code, table), ("\nOne\n\n```\ncode\n\n| a | b |\nmore", "```\n```\n| a | b |\n|---|---|\n| 1\n"))
-        self.assertRegex(ended, r"^■ Interrupted \d\d:\d\d 0s ↻1 ↑2k ↓40$")
+        self.assertRegex(ended, r"^■ Interrupted \d\d:\d\d 0s ↻1 ↑2\.3K ↓40$")
         layout = progress.box.layout
         self.assertEqual(layout(row, 30), ["⬢ a long ^C" + "x" * 10 + "…\x1b[0m  1m 15s"])  # cut where the window ends, the time kept
         self.assertEqual(layout(row, 200), [row.replace(ui.CUT, "")])

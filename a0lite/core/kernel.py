@@ -8,9 +8,13 @@ from core.extensions import extensible
 
 
 def main() -> None:
-    extensions.load()
+    argv = sys.argv[1:]
     try:
-        sys.exit(asyncio.run(run(sys.argv[1:])))
+        extensions.load(argv)
+        sys.exit(asyncio.run(run(argv)))
+    except (ValueError, OSError) as error:
+        ui.fail(error)
+        sys.exit(1)
     except KeyboardInterrupt:
         sys.exit(130)
 
@@ -39,12 +43,12 @@ async def session() -> None:
 
 
 @extensible
-async def answer(text: str) -> asyncio.Task:
-    """Wait for any previous turn, start this message and return its task after `answered`."""
+async def answer(text: str, *, strict: bool = False) -> asyncio.Task:
+    """Serialize turns and return the task. Strict callers take the literal message and handle its errors."""
     global turn
     while busy():
         await asyncio.wait([turn])
-    turn = task = asyncio.create_task(attempt(text))
+    turn = task = asyncio.create_task(message(text) if strict else attempt(text))
     await answered()
     return task
 

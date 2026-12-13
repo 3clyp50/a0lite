@@ -2,7 +2,7 @@
 JSON-RPC with it, one object a line, on its standard input and output.
 
 That process is the router. A0 Lite holds one chat per process, so every ACP session is a process of its
-own, a worker (`a0lite acp worker`): a session without a terminal that takes the messages of its ACP
+own, a worker (`a0lite --isolated acp worker`): a session without a terminal that takes the messages of its ACP
 session over its socket, as type `acp`, and answers there. The router starts the workers and passes lines on.
 """
 
@@ -71,10 +71,10 @@ async def prompt(params: dict) -> dict:
     text = "\n".join(block.get("text") or block.get("uri", "") for block in params["prompt"]).strip()
     if text.startswith("/"):
         session.captured.set(output := [])
-        await kernel.attempt(text)
+        await kernel.handle(text)
         say(box.CODE.sub("", "".join(output)))
         return {"stopReason": "end_turn"}
-    turn = await kernel.answer(text)
+    turn = await kernel.answer(text, strict=True)
     if turn.cancelled():
         return {"stopReason": "cancelled"}
     if error := turn.exception():
@@ -110,12 +110,6 @@ async def receive(call: Call) -> None:
         answer["error"] = {"code": -32601 if isinstance(e, NotImplementedError) else -32603, "message": str(e)}
     if "id" in message:
         reply(answer)
-
-
-@before("core.kernel.attempt")
-async def strict(call: Call) -> None:
-    if client:  # what fails is the client's to hear, as the error of its request
-        call.result = await kernel.handle(*call.args)
 
 
 @before("extensions.chat.switch")
@@ -158,15 +152,14 @@ async def lines() -> asyncio.StreamReader:
     return reader
 
 
-async def work(id: str) -> None:
+async def work() -> None:
     """Be the worker of an ACP session until the router is gone: one of a saved chat, or of a new one."""
     global working
-    working = config.readonly = True  # what a client sets is this session's, never the user's
-    if not id:
-        chat.new()
-    elif not chat.load(id):
-        raise LookupError(f"No chat with the id {id!r}")
-    await kernel.start()  # the session listens from here on
+    if not config.local:
+        raise ValueError("An ACP worker needs --isolated")
+    working = True
+    if not session.server:
+        await kernel.start()
     os.write(1, (chat.meta["id"] + "\n").encode())  # which the router waits for
     os.dup2(2, 1)  # nothing else is for the router to read
     await (await lines()).read()
@@ -188,7 +181,12 @@ async def worker(id: str, cwd: str, out) -> asyncio.StreamWriter:
     if id in workers:
         return workers[id][1]
     environment = {name: value for name, value in config.started.items() if name != "A0LITE_SESSION"}
-    arguments = [sys.executable, str(paths.ROOT / "__main__.py"), "acp", "worker", *[id] * bool(id)]
+    if id and not id.isalnum():
+        raise ValueError("Invalid session id")
+    arguments = [sys.executable, str(paths.ROOT / "__main__.py"), "--isolated"]
+    if id:
+        arguments.extend(["resume", id])
+    arguments.extend(["acp", "worker"])
     process = await asyncio.create_subprocess_exec(*arguments, cwd=cwd, env=environment, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
         if not (id := (await process.stdout.readline()).decode().strip()):
@@ -249,5 +247,4 @@ async def serve() -> None:
 async def acp(args: str) -> None:
     if box.on_terminal():
         raise RuntimeError("acp is started by an ACP client, which talks to it; it is not for a terminal")
-    name, _, id = args.partition(" ")
-    await (work(id) if name == "worker" else serve())
+    await (work() if args == "worker" else serve())
