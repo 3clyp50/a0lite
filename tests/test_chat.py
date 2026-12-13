@@ -260,7 +260,7 @@ class ChatTest(unittest.TestCase):
         box.echo("/model gpt")
         self.assertEqual((box.typed.get(), screen.getvalue().count("/model")), ("", 1))
 
-    def test_a_window_with_a_new_size_gets_the_chat_drawn_again_once_it_rests(self):
+    def test_a_window_with_a_new_width_gets_the_chat_drawn_again_once_it_rests(self):
         import extensions.input as box
 
         chat = self.chat
@@ -289,9 +289,21 @@ class ChatTest(unittest.TestCase):
                 box.resizing()
             await asyncio.sleep(0.05)
 
-        with mock.patch.object(box, "SETTLE", 0.01), mock.patch.object(box, "resized") as resized:
-            asyncio.run(drag())
-        resized.assert_called_once_with()  # a drag is one resize
+        self.enterContext(mock.patch.object(box, "SETTLE", 0.01))
+        self.enterContext(mock.patch.object(box, "window", os.terminal_size((80, 40))))
+        with mock.patch.object(box, "resized") as resized, mock.patch.object(box, "refresh") as refresh:
+            asyncio.run(drag())  # height only
+            asyncio.run(drag())  # unchanged
+            refresh.assert_called_once_with()
+            resized.assert_not_called()
+            with mock.patch.object(os, "get_terminal_size", return_value=os.terminal_size((50, 24))):
+                asyncio.run(drag())
+            resized.assert_called_once_with()  # a drag is one resize
+            resized.reset_mock()
+            with mock.patch.object(box, "boxes", [box.Box(drawn=[1] * 25)]):
+                box.window = os.terminal_size((80, 40))
+                box.settled()  # part of the old menu is now in scrollback
+            resized.assert_called_once_with()
 
 
 class LauncherTest(unittest.TestCase):

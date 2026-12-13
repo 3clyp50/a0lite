@@ -33,6 +33,7 @@ stale = 0  # rows on screen, from the cursor down, that hold an old drawing: `dr
 typed: ContextVar[str] = ContextVar("typed", default="")  # the command the box took, until it is echoed: kept by task, so only what it writes itself echoes it
 spaced = True  # whether the output ends with an empty line, so the next thing needs none before it
 saved = None  # the terminal settings to return to, while the keyboard is taken
+window: os.terminal_size | None = None  # last settled size while the keyboard is taken
 settling: asyncio.TimerHandle | None = None  # the wait for a window that changes size to rest
 pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # keyboard input not yet complete
 
@@ -587,8 +588,9 @@ def on_input() -> None:
 
 def open_box(box: Box) -> None:
     """Put a box on top of the others. The first one takes the keyboard, until `close` at exit."""
-    global saved
+    global saved, window
     if saved is None:
+        window = os.get_terminal_size()
         keyboard, loop = sys.stdin.fileno(), asyncio.get_running_loop()
         saved = tty.setraw(keyboard, termios.TCSANOW)
         mode = termios.tcgetattr(keyboard)
@@ -654,16 +656,28 @@ def hints(box: Box) -> list[str]:
 
 
 def resizing() -> None:
-    """The window changes size: `resized` runs once it has kept one for SETTLE seconds."""
+    """The window changes size: wait for it to keep one size for SETTLE seconds."""
     global settling
     if settling:
         settling.cancel()
-    settling = asyncio.get_running_loop().call_later(SETTLE, resized)
+    settling = asyncio.get_running_loop().call_later(SETTLE, settled)
+
+
+def settled() -> None:
+    """Redraw after rewrapping or when the top of the box has scrolled out of reach."""
+    global window
+    previous, window = window, os.get_terminal_size()
+    if window == previous:
+        return
+    if previous is None or window.columns != previous.columns or (boxes and len(boxes[-1].drawn) > window.lines):
+        resized()
+    else:
+        refresh()
 
 
 @extensible
 def resized() -> None:
-    """The window has a new size: the box is drawn for it. Whoever keeps what was written above it draws that again first."""
+    """The screen needs a full redraw. Whoever keeps what was written above it draws that again first."""
     refresh()
 
 

@@ -89,7 +89,7 @@ def grow(call: Call) -> None:
 
 @after("extensions.input.resized")
 def again(call: Call) -> None:
-    """A window with a new size gets the open transcript drawn again, in place of the chat."""
+    """On a full redraw show the open transcript in place of the chat."""
     if viewing:
         ui.clear()
         show(text())

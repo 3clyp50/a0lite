@@ -228,7 +228,7 @@ def redraw(args: str = "") -> None:
 
 @before("extensions.input.resized")
 def resized(call: Call) -> None:
-    """A terminal re-wraps what is on screen its own way, so a window with a new size gets the chat drawn again."""
+    """Replay the chat before the box on a full redraw."""
     if isinstance(sys.stdout, Recorder):
         redraw()
 
