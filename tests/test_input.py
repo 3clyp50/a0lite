@@ -58,16 +58,64 @@ class InputTest(unittest.TestCase):
         press(box, "cancel")
         self.assertEqual((box.done, box.result), (True, None))
 
+    def test_undo_redo_groups_words_and_restores_selection(self):
+        undo, redo = box_module.KEYS["\x1a"], box_module.KEYS["\x19"]
+        box = typed(*"one two")
+        press(box, undo)
+        self.assertEqual((box.text, box.cursor), ("one ", 4))
+        press(box, redo)
+        press(box, "shift+ctrl+left")
+        insert(box, "paste\ntext")
+        press(box, undo)
+        self.assertEqual((box.text, box.cursor, box.anchor), ("one two", 4, 7))
+        press(box, box_module.KEYS["\x1b[122;6u"])
+        self.assertEqual((box.text, box.cursor, box.anchor), ("one paste\ntext", 14, None))
+        press(box, "cancel")
+        press(box, undo)
+        self.assertEqual(box.text, "one paste\ntext")
+        insert(box, "!")
+        press(box, redo)
+        self.assertEqual(box.text, "one paste\ntext!")
+
+    def test_undo_is_bounded_and_skips_secrets(self):
+        box = Box()
+        for _ in range(101):
+            insert(box, "ab")
+        for _ in range(101):
+            press(box, "undo")
+        self.assertEqual(box.text, "ab")
+        secret = Box(label="Key", secret=True)
+        insert(secret, "private")
+        press(secret, "cancel")
+        press(secret, "undo")
+        self.assertEqual((secret.text, secret.undo, box_module.hints(secret)), ("", [], []))
+
+    def test_paste_and_cursor_moves_break_a_word(self):
+        box = typed(*"abc", "<left>", "X")
+        insert(box, "Y", paste=True)
+        insert(box, "Z")
+        for expected in ["abXYc", "abXc", "abc", ""]:
+            press(box, "undo")
+            self.assertEqual(box.text, expected)
+
     def test_history_is_reached_from_the_edges(self):
         box = typed("draft", "<ctrl+up>")
         box.history = ["first", "second"]
         press(box, "up")
+        self.assertEqual(box.text, "second")
+        press(box, "undo")
         self.assertEqual(box.text, "second")
         press(box, "up")
         self.assertEqual(box.text, "first")
         for _ in range(4):  # each entry: to its last character, then on to the next
             press(box, "down")
         self.assertEqual(box.text, "draft")
+        press(box, "undo")
+        self.assertEqual(box.text, "")
+        self.assertEqual(box_module.hints(box), ["/ Commands", "^Z Undo", "^Y Redo"])
+        press(box, "redo")
+        self.assertEqual(box.text, "draft")
+        self.assertEqual(box_module.hints(box), ["↵ Send", "⇧↵ Line", "^Z Undo", "^Y Redo"])
 
     def test_menu_filters_picks_and_completes(self):
         commands.command("hello", "Say hello", "hi")(lambda args: None)
@@ -75,6 +123,7 @@ class InputTest(unittest.TestCase):
         self.assertEqual(box_module.completions(Box("/he")), [("/hello", "Say hello"), ("/help", "List commands")])
         self.assertEqual(box_module.completions(Box("/hi")), [("/hi", "Say hello")])
         self.assertEqual(typed("/he", "<tab>").text, "/hello")
+        self.assertEqual(typed("/he", "<tab>", "<undo>").text, "/he")
         self.assertEqual(typed("/he", "<down>", "<down>", "<enter>").result, "/help")
         self.assertEqual(typed("/he", "<up>", "<enter>").result, "/help")
         commands.command("goal", "Set a goal", "aim", options={"pause": "Rest", "pick": "Choose", "resume": "Go on"})(lambda args: None)

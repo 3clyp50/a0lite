@@ -63,6 +63,11 @@ KEYS = {
     "\x1b": "escape",
     "\x03": "cancel",  # Ctrl+C
     "\x04": "cancel",  # Ctrl+D
+    "\x1a": "undo",  # Ctrl+Z
+    "\x19": "redo",  # Ctrl+Y
+    "\x1b[27;6;90~": "redo",  # Ctrl+Shift+Z, modifyOtherKeys
+    "\x1b[27;6;122~": "redo",
+    "\x1b[122;6u": "redo",  # Ctrl+Shift+Z, kitty
     "\x7f": "backspace",
     "\x1b[3~": "delete",
     "\x08": "ctrl+backspace",
@@ -83,6 +88,7 @@ PIECE = re.compile(CODE.pattern + "|.")  # what a row may be broken between
 
 # One piece of input: a whole paste, an escape sequence, or a single character
 TOKEN = re.compile(r"\x1b\[200~(.*?)\x1b\[201~|\x1b\[[\d;]*[@-~]|\x1bO.|\x1b.|.", re.S)
+Snapshot = tuple[str, int, int | None]  # text, cursor, selection anchor
 
 
 @dataclass
@@ -101,7 +107,10 @@ class Box:
     anchor: int | None = None  # where the selection started
     pick: int | None = None  # highlighted menu entry
     past: int | None = None  # history entry being shown
-    draft: str = ""  # what was typed before browsing history
+    draft: tuple[str, list[Snapshot], list[Snapshot]] | None = None  # text and edits before browsing history
+    undo: list[Snapshot] = field(default_factory=list)
+    redo: list[Snapshot] = field(default_factory=list)
+    typing: bool = False  # the next character continues this word
     done: bool = False
     result: str | None = None
     width: int = 80  # of the text area, set on every draw
@@ -119,10 +128,24 @@ class Box:
         """The highlighted menu entry; among choices there always is one."""
         return self.pick if self.choices is None else self.pick or 0
 
-    def edit(self, start: int, end: int, new: str = "") -> None:
+    def edit(self, start: int, end: int, new: str = "", *, typing: bool = False) -> None:
         """Replace a stretch of the text and leave the cursor behind it."""
-        self.text = self.text[:start] + new + self.text[end:]
+        text = self.text[:start] + new + self.text[end:]
+        if not self.secret and text != self.text:
+            if not (typing and self.typing):
+                self.undo.append((self.text, self.cursor, self.anchor))
+                del self.undo[:-100]
+            self.redo.clear()
+        self.typing = typing and not new.isspace()
+        self.text = text
         self.cursor, self.anchor, self.pick = start + len(new), None, None
+
+    def reset(self, text: str = "") -> None:
+        """Forget edits and history position on submission, including a queued message."""
+        self.text, self.cursor, self.typing = text, len(text), False
+        self.anchor = self.pick = self.past = self.draft = None
+        self.undo.clear()
+        self.redo.clear()
 
 
 def on_terminal() -> bool:
@@ -235,10 +258,14 @@ def recall(box: Box, step: int) -> None:
     now = len(box.history) if box.past is None else box.past
     if not 0 <= now + step <= len(box.history):
         return
-    if now == len(box.history):
-        box.draft = box.text
+    if box.draft is None:
+        box.draft = box.text, box.undo, box.redo
     box.past = now + step
-    box.text = [*box.history, box.draft][box.past]
+    if box.past == len(box.history):
+        box.text, box.undo, box.redo = box.draft
+        box.past = box.draft = None
+    else:
+        box.text, box.undo, box.redo = box.history[box.past], [], []
     box.cursor = 0 if step < 0 else len(box.text)
 
 
@@ -287,12 +314,13 @@ DELETES = {  # key -> the stretch it removes when nothing is selected
 
 
 @extensible
-def insert(box: Box, text: str) -> None:
+def insert(box: Box, text: str, *, paste: bool = False) -> None:
     """Type or paste text at the cursor, replacing the selection."""
     if box.on_key and box.on_key(box, text):
         return
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
-    box.edit(*box.selection(), "".join(char for char in text if char == "\n" or char.isprintable()))
+    text = "".join(char for char in text if char == "\n" or char.isprintable())
+    box.edit(*box.selection(), text, typing=not paste and len(text) == 1 and text != "\n")
 
 
 def on(key: str) -> Callable:
@@ -310,6 +338,7 @@ def on(key: str) -> Callable:
 @extensible
 def press(box: Box, key: str) -> None:
     """Apply one key, named as in KEYS: the box's own `on_key` first, then the handlers of the key, then what follows."""
+    box.typing = False
     if box.on_key and box.on_key(box, key) or any(handler(box, key) for handler in handlers.get(key, ())):
         return
     menu, pick = completions(box), box.picked()
@@ -318,6 +347,12 @@ def press(box: Box, key: str) -> None:
     if menu and key in ("up", "down"):
         step = 1 if key == "down" else -1
         box.pick = ((step > 0) - 1 if pick is None else pick + step) % len(menu)
+    elif key in ("undo", "redo"):
+        take, keep = (box.undo, box.redo) if key == "undo" else (box.redo, box.undo)
+        if take:
+            keep.append((box.text, box.cursor, box.anchor))
+            box.text, box.cursor, box.anchor = take.pop()
+            box.pick = None
     elif move in MOVES:
         box.anchor = None if key == move else box.cursor if box.anchor is None else box.anchor
         box.cursor = min(max(MOVES[move](box), 0), len(box.text))
@@ -330,7 +365,7 @@ def press(box: Box, key: str) -> None:
         box.edit(start, len(box.text), menu[pick or 0][0])
     elif key == "enter" and (box.text.strip() or box.label if box.choices is None else menu):
         box.result = box.text if pick is None else box.text[:start] + menu[pick][0]
-        box.edit(0, len(box.text), box.result)
+        box.reset(box.result)
         box.done = True
 
 
@@ -540,7 +575,7 @@ def on_input() -> None:
         if token[0] in KEYS:
             press(box, KEYS[token[0]])
         elif token[1] or not token[0].startswith("\x1b"):
-            insert(box, token[1] or token[0])
+            insert(box, token[1] or token[0], paste=bool(token[1]))
     box.done = box.done or not data
     if not box.done:
         draw(box)
@@ -614,9 +649,8 @@ def hints(box: Box) -> list[str]:
     """What the keys do now, in a row under the session's box while no menu is there: each a key, a space and a text. Extensions change the result."""
     if box.label or box.choices is not None:
         return []
-    if box.text:
-        return ["↵ Send", "⇧↵ Line"]
-    return ["/ Commands"]
+    keys = ["↵ Send", "⇧↵ Line"] if box.text else ["/ Commands"]
+    return keys + ["^Z Undo", "^Y Redo"]
 
 
 def resizing() -> None:

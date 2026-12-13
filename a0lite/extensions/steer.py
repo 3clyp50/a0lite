@@ -63,7 +63,7 @@ def enter(target: box.Box, key: str) -> bool:
         return False
     (waiting if key == "enter" else queued).append(text)
     box.history.append(text)
-    target.edit(0, len(target.text))
+    target.reset()
     return True
 
 

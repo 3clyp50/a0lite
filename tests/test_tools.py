@@ -294,7 +294,10 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             enter("one", "enter"), enter("two", "tab"), enter("three", "tab")
             self.assertEqual((steer.waiting, steer.queued, target.text), (["one"], ["two", "three"], ""))
             self.assertEqual(box.notes(), [steer.LISTS[0][0], " └ one", steer.LISTS[1][0], " ├ two", " └ three"])
-            self.assertEqual((box.hints(box.Box("x")), box.hints(target)), (["⇥ Queue", "↵ Send", "⇧↵ Line"], ["F6 Pause", "F7 Stop", "/ Commands"]))
+            self.assertEqual(box.hints(box.Box("x")), ["⇥ Queue", "↵ Send", "⇧↵ Line", "^Z Undo", "^Y Redo"])
+            self.assertEqual(box.hints(target), ["F6 Pause", "F7 Stop", "/ Commands", "^Z Undo", "^Y Redo"])
+            box.press(target, "undo")
+            self.assertEqual(target.text, "")
             enter("draft", "f5")  # a list goes back into the box whole, and is in no list then
             self.assertEqual((target.text, steer.queued), ("two\n\nthree\n\ndraft", []))
             box.press(target, "tab"), box.press(target, "f4")
