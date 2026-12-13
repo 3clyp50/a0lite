@@ -58,7 +58,7 @@ class PluginsTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.object(paths, "HOME", self.home / ".a0lite"))
         self.enterContext(mock.patch.object(config, "layers", None))  # a process that has read no config yet
         self.enterContext(mock.patch.dict(sys.modules))
-        self.enterContext(mock.patch.dict(os.environ))
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(self.home)))
         self.addCleanup(extensions._before.clear)
         self.addCleanup(extensions._after.clear)
         self.addCleanup(extensions._wrap.clear)

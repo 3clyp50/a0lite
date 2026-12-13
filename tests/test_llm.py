@@ -596,6 +596,7 @@ for i in range(5):
         import extensions.session as session
         from core import commands, kernel, ui
 
+        os.environ["HOME"] = str(self.home)  # kernel.run discovers ~/.agents/skills
         commands.command("ping", "Ping")(lambda args: ui.write(f"pong {args} {box.asking()}") or 3)
         self.enterContext(mock.patch.object(box, "on_terminal", lambda: True))
         self.assertTrue(box.asking())  # the user is at the keyboard, whoever sends a command is not

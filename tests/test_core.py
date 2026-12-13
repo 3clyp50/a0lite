@@ -254,6 +254,7 @@ class HierarchyTest(unittest.TestCase):
         self.assertNotIn("extensions._private", sys.modules)
 
     def test_every_part_of_a_config_root_works_from_deep_inside_nested_roots(self):
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(self.home)))
         order = "from core.extensions import after\nafter('core.kernel.start')(lambda call: call._extras.setdefault('seen', []).append('{}'))"
         for level, root in (("home", ".a0lite/config/.a0lite"), ("work", "work/.a0lite"), ("project", "work/project/.a0lite")):
             self.write(f"{root}/extensions/order_{level}.py", order.format(level))

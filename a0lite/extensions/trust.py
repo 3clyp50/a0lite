@@ -1,4 +1,4 @@
-"""Trust: the `.a0lite` and the AGENTS.md of a project folder are used only after the user said so."""
+"""Trust: use project instructions, config and skills only with the user's consent."""
 
 from core import paths, ui
 from core.commands import command
@@ -16,7 +16,7 @@ async def ask(call: Call) -> None:
         return
     if not box.asking():
         return ui.write(f"Not trusted yet, so not used: {', '.join(map(str, new))}. `{paths.COMMAND} trust` accepts.", error=True)
-    label = "\n".join(["Trust what these folders bring? Their AGENTS.md and .a0lite instruct the agent and can run code", *(f"  {d}" for d in new)])
+    label = "\n".join(["Trust these folders? AGENTS.md and .agents/skills instruct the agent. .a0lite can run code.", *(f"  {d}" for d in new)])
     choices = [("trust", "Use their instructions, extensions, skills and settings"), ("skip", "Go on without them")]
     answer = await box.run(box.Box(label=label, choices=choices))
     for project in new if answer else ():  # left without an answer: asked again next time
@@ -25,10 +25,10 @@ async def ask(call: Call) -> None:
         commands.reload(" ".join(argv))  # what was asked for starts again, with the folders in use
 
 
-@command("trust", "Use the .a0lite and AGENTS.md of this project", options={"off": "Take the trust back"})
+@command("trust", "Use this project's AGENTS.md, .a0lite and .agents/skills", options={"off": "Take the trust back"})
 def trust(args: str) -> None:
     if not (projects := paths.projects()):
-        raise LookupError("No .a0lite or AGENTS.md here or in a folder above")
+        raise LookupError("No AGENTS.md, .a0lite or .agents/skills here or in a folder above")
     for project in projects:
         paths.set_trust(project, args != "off")
         ui.write(f"{'Not trusted' if args == 'off' else 'Trusted'}: {project}")

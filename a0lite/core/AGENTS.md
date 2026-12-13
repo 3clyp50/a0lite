@@ -36,10 +36,11 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 
 ### Config roots (`paths.py`)
 
-- `projects(cwd)` lists the folders from the working directory upwards that bring a `.a0lite` or an `AGENTS.md` of their own, closest first; `~/.a0lite` is not one of them. These are the folders the user is asked about.
+- `projects(cwd)` lists folders requiring trust from the working directory upwards, closest first. A folder qualifies with `.a0lite`, `AGENTS.md` or `.agents/skills`. The instance home and `~/.agents/skills` are global and never trigger a trust question.
 - `personal(folder)` is the user's own config root for a folder, `~/.a0lite/config/<the folder's full path>/.a0lite`: the tree mirrors the file system. Without a folder it is the one for `/`, `~/.a0lite/config/.a0lite`, the global root, which applies everywhere. Code reaches the global root as `paths.personal()`.
 - `trust(project)` is the user's answer about a project folder, by its path in `~/.a0lite/trust.json`: `True`, `False`, or `None` while the user was not asked. `set_trust(project, trusted)` writes the answer there. A folder cannot write it itself.
 - `roots(cwd)` lists the config roots, closest first: for the working directory and each parent up to `/` the user's own root, then the folder's `.a0lite` when the folder is trusted; last the installation. Only folders that exist. `~/.a0lite` itself is never a project's `.a0lite`.
+- `roots(skills=True)` also includes each trusted folder's `.agents` after its `.a0lite`, and `~/.agents` once immediately before the installation. Only skill discovery uses this list.
 
 ### Config (`config.py`)
 

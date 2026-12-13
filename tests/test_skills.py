@@ -14,6 +14,7 @@ class SkillsTest(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.cwd = self.home / "work" / "project"
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(self.home)))
         self.enterContext(mock.patch.object(paths, "HOME", self.home / ".a0lite"))
         self.enterContext(mock.patch.object(config, "layers", None))  # a process that has read no config yet
         self.enterContext(mock.patch.dict(sys.modules))
@@ -49,6 +50,27 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual((found["plain"].title, found["plain"].description), ("plain", ""))
         with mock.patch.dict(skills.skills, found, clear=True):
             self.assertIn(f"{near} | PDF | near: yes", skills.listing().splitlines())
+
+    def test_shared_skills_follow_folder_trust_and_precedence(self):
+        import extensions.skills as skills
+
+        home = self.write(".agents/skills/shared/SKILL.md")
+        parent = self.write("work/.agents/skills/shared/SKILL.md")
+        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        self.assertEqual(skills.discover()["shared"].path, home)
+        global_skill = self.write(".a0lite/config/.a0lite/skills/shared/SKILL.md")
+        self.cwd.mkdir()
+        os.chdir(self.cwd)
+        self.assertEqual(paths.projects(), [self.cwd.parent])
+        self.assertEqual(skills.discover()["shared"].path, global_skill)
+        paths.set_trust(self.cwd.parent, True)
+        self.assertEqual(paths.roots(), [paths.personal(), paths.ROOT])
+        self.assertEqual(skills.discover()["shared"].path, parent)
+        self.write("work/.a0lite/skills/shared/SKILL.md")
+        near = self.write("work/project/.agents/skills/shared/SKILL.md")
+        self.assertEqual(skills.discover()["shared"].path, near)
+        native = self.write("work/project/.a0lite/skills/shared/SKILL.md")
+        self.assertEqual(skills.discover()["shared"].path, native)
 
     def test_agents_files_of_cwd_parents_and_config_roots(self):
         import extensions.context as context

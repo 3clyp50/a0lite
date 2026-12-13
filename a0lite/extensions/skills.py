@@ -1,4 +1,4 @@
-"""Skills: the `skills/<name>/SKILL.md` folders of all config roots, read once at boot."""
+"""Skills from config roots, .agents and plugins, read once at boot."""
 
 import re
 from dataclasses import dataclass, field
@@ -36,11 +36,8 @@ def frontmatter(text: str) -> dict[str, str]:
 
 @extensible
 def discover() -> dict[str, Skill]:
-    """The skills of all plugins that are on, then of all config roots, by folder name; a later one and a closer root win a name.
-
-    Nested skills are not looked for.
-    """
-    folders = plugins.folders("skills") + [root / "skills" for root in reversed(paths.roots())]
+    """Top-level skills by folder name. Closer roots win over farther ones and plugins."""
+    folders = plugins.folders("skills") + [root / "skills" for root in reversed(paths.roots(skills=True))]
     found = {}
     for file in (file for folder in folders for file in sorted(folder.glob("*/SKILL.md"))):
         meta = frontmatter(file.read_text(encoding="utf-8"))

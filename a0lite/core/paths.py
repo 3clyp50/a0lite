@@ -33,9 +33,14 @@ def personal(folder: Path = Path("/")) -> Path:
 
 
 def projects(cwd: Path | None = None) -> list[Path]:
-    """The folders from CWD upwards that bring a `.a0lite` or an `AGENTS.md` of their own, closest first."""
-    cwd = cwd or Path.cwd()
-    return [d for d in (cwd, *cwd.parents) if (d / "AGENTS.md").is_file() or (d / ".a0lite" != HOME and (d / ".a0lite").is_dir())]
+    """Folders from CWD upwards that bring instructions, config or shared skills, closest first."""
+    cwd, home = cwd or Path.cwd(), Path.home()
+    return [
+        d for d in (cwd, *cwd.parents)
+        if (d / "AGENTS.md").is_file()
+        or (d / ".a0lite" != HOME and (d / ".a0lite").is_dir())
+        or (d != home and (d / ".agents/skills").is_dir())
+    ]
 
 
 def trust(project: Path) -> bool | None:
@@ -58,9 +63,18 @@ def set_trust(project: Path, trusted: bool) -> None:
         config.write(file, json.dumps(known, indent=2) + "\n")
 
 
-def roots(cwd: Path | None = None) -> list[Path]:
-    """Config roots, closest first: for each folder from CWD up to `/` the user's own, then its `.a0lite` when trusted; last the installation."""
-    cwd = cwd or Path.cwd()
-    trusted = [d for d in projects(cwd) if d / ".a0lite" != HOME and trust(d)]  # `~/.a0lite` is A0 Lite's own folder, no project's
-    found = [root for d in (cwd, *cwd.parents) for root in (personal(d), *([d / ".a0lite"] if d in trusted else []))]
+def roots(cwd: Path | None = None, *, skills: bool = False) -> list[Path]:
+    """Config roots, closest first. Only skill discovery includes .agents after .a0lite at each level."""
+    cwd, home = cwd or Path.cwd(), Path.home()
+    trusted = {d for d in projects(cwd) if trust(d)}
+    found = []
+    for d in (cwd, *cwd.parents):
+        found.append(personal(d))
+        if d in trusted:
+            if d / ".a0lite" != HOME:
+                found.append(d / ".a0lite")
+            if skills and d != home:
+                found.append(d / ".agents")
+    if skills:
+        found.append(home / ".agents")
     return [root for root in (*found, ROOT) if root.is_dir()]

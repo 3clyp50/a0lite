@@ -10,7 +10,7 @@ The bundled extensions: what A0 Lite does beyond dispatching and cannot be turne
 | --- | --- |
 | `input.py` | The interactive input box, also used for dialogs; takes over `core.ui.read` when stdin is a terminal |
 | `header.py` | The session header printed on `core.kernel.start` |
-| `skills.py` | Skills: the `skills/<name>/SKILL.md` folders of all config roots and their listing for the system prompt |
+| `skills.py` | Skill discovery and the skill list for the system prompt |
 | `context.py` | The AGENTS.md files that apply to the working directory and their text for the system prompt |
 | `chat.py` | Chat lifetime, storage, scrollback, `/clear` (`/new`), `/redraw`, `/resume` |
 | `llm.py` | Providers and models; chat completions over the standard library |
@@ -33,7 +33,7 @@ The bundled extensions: what A0 Lite does beyond dispatching and cannot be turne
 | `reasoning.py` | `/reasoning` (`/thinking`, `/effort`): how much the current model thinks, as a level its provider is sent |
 | `commands.py` | `/help` (`/?`), `/init`, `/cleanup`, process shutdown, `/reload` (`/restart`), `/exit` (`/quit`) |
 | `info.py` | `/info`: what this A0 Lite is and what applies here |
-| `trust.py` | The question whether the `.a0lite` and the `AGENTS.md` of a project folder are used; `/trust` |
+| `trust.py` | Project trust dialog and `/trust` |
 | `paste.py` | Pasted long text and clipboard images as markers in the input, sent to the model in full; an image is kept as a file of the chat |
 | `plugins.py` | `/plugins`: listing plugins, turning them on and off, checking, installing, updating and removing them |
 | `github.py` | GitHub as a plugin source: a plugin's `plugin.json` and files, a token for private ones |
@@ -131,7 +131,7 @@ text = await run(Box(label="Chat name"))
 
 ### Skills (`skills.py`)
 
-- A skill is a folder `skills/<name>/` with a `SKILL.md` in a config root, the installation included (built-in skills), or in a plugin that is on (`core.plugins.folders("skills")`). `discover()` returns them by folder name. Plugins are read first, then the config roots, each from the furthest root to the closest, and a later skill replaces an earlier one of the same name: a root's own skill wins over a plugin's, a closer root over one further away. Only the first level is looked at: a routing skill names its child skills in its own text.
+- `discover()` reads `skills/<name>/SKILL.md` from enabled plugins, then `core.paths.roots(skills=True)` from furthest to closest. The closest copy wins by folder name. At each level personal skills win over `.a0lite`, then `.agents`. Only the first level is scanned. A routing skill names its children in its own text.
 - Title and description come from the frontmatter keys `name` and `description`, read as `key: value` lines, not as full YAML; indented lines continue the value above them, so a description over several lines becomes one line. A description is cut to `DESCRIPTION` (500) characters. Without `name` the folder name is the title.
 - `skills` is filled once at boot (`core.kernel.run`) and not read again; `/reload` picks up changes.
 - `listing()` is the text for the system prompt, one skill per line: full path of the `SKILL.md`, title, description, separated by ` | `. The agent reads the file of a skill it wants to use.
@@ -363,7 +363,7 @@ text = await run(Box(label="Chat name"))
 
 ### Trust (`trust.py`)
 
-- A project folder is one that brings a `.a0lite` or an `AGENTS.md`. Until the user trusts it (`core.paths.trust`) neither is read: the first can run code and its settings and prompts reach the model and the keys, the second instructs the agent.
+- Trust covers each project folder's `.a0lite`, `AGENTS.md` and `.agents/skills` together. `core.paths.projects()` lists these folders even when they bring only skills.
 - On `core.kernel.run`, for every project folder that was not decided on: where the user can be asked (`input.asking`), one dialog lists the folders and offers `trust` or `skip` for all of them; a dialog that is left asks again next time. After a `trust` the process starts again with the same arguments (`commands.reload`). Where nobody can be asked, one line on stderr names the folders and the command that accepts them, and the command runs without them. A command sent to a running session is not looked at, and neither is the command `trust`, which is the answer.
 - `core.paths.set_trust` keeps an answer. `/trust` trusts every project folder from the working directory upwards, `/trust off` takes it back; in a session it reloads.
 

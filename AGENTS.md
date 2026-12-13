@@ -145,7 +145,9 @@ A config root is a folder that may contain `extensions/`, `plugins/`, `skills/`,
 
 `~/.a0lite/config` mirrors the file system: the `.a0lite` in it at a folder's path is the user's own config root for that folder, and the one at its top, `~/.a0lite/config/.a0lite`, is for `/` and so for every folder: the global root. All config that is the user's own lives in this one tree; a folder's `.a0lite` is what a project shares, written by hand or by the agent and committed with it, and A0 Lite does not write there. The user's own root for a folder is closer than the folder's `.a0lite`, so a personal setting wins over a shared one and nothing needs to be ignored by git.
 
-A folder that brings a `.a0lite` or an `AGENTS.md` instructs the agent and can run code. Nothing of it is read until the user has answered the question whether to trust the folder; the answers are kept in `~/.a0lite/trust.json`, by path.
+Project `.a0lite`, `AGENTS.md` and `.agents/skills` require the user's trust in their folder. Instructions and skills guide the agent, and `.a0lite` can run code. Answers are kept in `~/.a0lite/trust.json` by path.
+
+Skills shared with other agents live in `.agents/skills/<name>/SKILL.md` along the same hierarchy and in `~/.agents/skills` globally. At the same level A0 Lite's own skills win. Only skills use `.agents`.
 
 `a0lite init` gives the working directory a config of its own: the user's own root for it, with `extensions/` and `skills/`. `a0lite init shared` creates `.a0lite` in the directory itself, to share, and trusts it.
 
@@ -184,7 +186,7 @@ A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extension
 
 The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main` that raises it is the release: a version that is not higher than every tag so far releases nothing, and one that is not three numbers, as `1.2.3`, fails the workflow. Then `.github/workflows/release.yml` runs the tests, tags the commit `v<version>` and publishes the release with `release.json`, the repository's file with `version` and `published`, the date, added, so one file tells an installation all about a release. The release notes are the commit messages since the release before. An installation asks for `releases/latest/download/release.json`, one request, and updates by running the `install.sh` of that tag, so every release installs itself and an old version never needs to know how. The plugin `a0lite/update` does the asking and announcing, see [a0lite/plugins/a0lite/AGENTS.md](a0lite/plugins/a0lite/AGENTS.md). The job `pypi` of the same run then builds the package with `uv build` and uploads it with `uv publish`, by trusted publishing: PyPI trusts the workflow `release.yml` of `agent0ai/a0lite` in the GitHub environment `pypi`, and no token is kept. A failed upload leaves the GitHub release in place and is retried by running the failed job again; files PyPI already has are skipped. A0 Lite installed from PyPI (`uv tool install a0lite`, `pip install a0lite`) is updated by whatever installed it. The README shows its pictures by their address on GitHub, so PyPI shows them too.
 
-`A0LITE_HOME` names another folder in place of `~/.a0lite`: an A0 Lite started with it is an instance of its own, with its own config, secrets, chats, trust, sessions and global plugins, and so is everything it starts, as the variable is inherited. It starts with nothing set up.
+`A0LITE_HOME` replaces `~/.a0lite` for this process and its children. Each instance has its own config, secrets, chats, trust, sessions and global plugins. Shared skills in `~/.agents/skills` follow `HOME` across instances.
 
 `~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, the sockets of running sessions in `sessions`, `trust.json`) and, in `config`, all config that is the user's own.
 
@@ -196,7 +198,7 @@ The checkout runs with `uv run python -m a0lite` and uses its own code, but the 
 env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command]
 ```
 
-- `A0LITE_HOME` keeps everything the checkout reads and writes in `tmp/home`, which git ignores and no installation copies. Never run the checkout against `~/.a0lite` to try a change that reads or writes config.
+- `A0LITE_HOME` keeps the checkout's state in `tmp/home`, which git ignores and no installation copies. Set `HOME` to a temporary directory to isolate shared skills too. Never run the checkout against `~/.a0lite` to try a change that reads or writes config.
 - `env -u A0LITE_SESSION` matters to an agent that is itself a session of A0 Lite: its shell names that session, and a command of the checkout would be sent there and run by the installed code. Without the variable the checkout runs it.
 - The instance has no model at first. Give it one once: copy `config.json` and `.env` from `~/.a0lite/config/.a0lite` to `tmp/home/config/.a0lite`, or run `/provider` in it. Trust the repository in it with `trust`.
 - A test never needs this: tests run in a temporary home.
