@@ -127,7 +127,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |
 | `a0lite/config.json` | Bundled provider presets at the furthest level of the hierarchy. OpenRouter uses Agent Zero's attribution headers to share its app listing |
 | `tests/` | Standard library contract tests and the opt-in Docker benchmarks behind the README comparison |
-| `.github/assets/` | README logo, benchmark dashboard and side-by-side desktop and iPhone sessions. The dashboard and sessions embed their PNGs in rounded SVG frames for GitHub and PyPI |
+| `.github/assets/` | SVG logo and standalone WebP images for the README dashboard and desktop/iPhone sessions. GitHub blocks embedded images when opening a raw SVG directly. Older PyPI descriptions still use the small SVG previews |
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far, on GitHub and on PyPI |

@@ -16,7 +16,7 @@
 
 # Agent Zero Lite - smaller than Pi, more extensible
 
-<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.svg" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero external dependencies, one tool and 552 system tokens including tools and skills. It averaged 40% fewer tokens than Pi on 100 completed pairs.">
+<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.webp" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero external dependencies, one tool and 552 system tokens including tools and skills. It averaged 40% fewer tokens than Pi on 100 completed pairs.">
 
 Agent Zero’s extension system, plugins and code execution, rebuilt into the smallest possible terminal agent.
 
@@ -27,7 +27,7 @@ Agent Zero’s extension system, plugins and code execution, rebuilt into the sm
 - **Zero telemetry.** Your agent, not ours.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/session.svg" alt="A0 Lite building a bakery website on desktop and checking system health on an iPhone" width="100%"><br>
+  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/session.webp" alt="A0 Lite building a bakery website on desktop and checking system health on an iPhone" width="100%"><br>
   <em>A0 Lite running in a desktop terminal and on an iPhone 17 via Pocket Distro. Fully functional, no jailbreak required.</em>
 </p>
 
