@@ -5,8 +5,14 @@ import contextlib
 import json
 import os
 import shutil
+import site
 import subprocess
+import sys
+import tempfile
+import tomllib
 import urllib.request
+from importlib import metadata
+from pathlib import Path
 
 import core
 from core import config, paths, ui
@@ -33,7 +39,7 @@ def kind() -> str:
     """How this A0 Lite was installed: `script` by install.sh, `pypi` into a Python environment; empty for a checkout."""
     if paths.ROOT.parent == paths.HOME / "app":
         return "script"
-    return "pypi" if "site-packages" in paths.ROOT.parts else ""
+    return "pypi" if paths.ROOT.parent.name in ("site-packages", "dist-packages") else ""
 
 
 @extensible
@@ -64,8 +70,60 @@ def title(found: dict) -> str:
 
 
 @extensible
+def package_install(version: str) -> None:
+    """Upgrade the running Python installation with its installer. Blocks."""
+    package = f"a0lite=={version}"
+    prefix = Path(sys.prefix)
+    env = os.environ.copy()
+    dist = metadata.distribution("a0lite")
+    if Path(dist.locate_file("a0lite")).resolve() != paths.ROOT:
+        raise RuntimeError("Package metadata belongs to another installation")
+    installer = (dist.read_text("INSTALLER") or "").strip()
+    receipt = prefix / "uv-receipt.toml"
+    if receipt.is_file():
+        entries = tomllib.loads(receipt.read_text())["tool"]["entrypoints"]
+        env["UV_TOOL_BIN_DIR"] = str(Path(entries[0]["install-path"]).parent)
+        env["UV_TOOL_DIR"] = str(prefix.parent)
+        args = ["uv", "tool", "upgrade", package]
+    elif (prefix / "pipx_metadata.json").is_file():
+        env["PIPX_HOME"] = str(prefix.parent.parent)
+        # pipx also passes pip arguments to its shared environment. Constrain, never add a requirement.
+        with tempfile.NamedTemporaryFile("w") as constraint:
+            constraint.write(package)
+            constraint.flush()
+            return run_package(["pipx", "upgrade", prefix.name, f"--pip-args=--constraint={constraint.name}"], env, version)
+    elif installer == "uv":
+        args = ["uv", "pip", "install", "--python", sys.executable, package]
+    elif installer == "pip":
+        args = [sys.executable, "-P", "-m", "pip", "install", "--no-input", package]
+        if paths.ROOT.parent == Path(site.getusersitepackages()).resolve():
+            args.append("--user")
+    else:
+        raise RuntimeError("Unknown installer")
+    run_package(args, env, version)
+
+
+def run_package(args: list[str], env: dict, version: str) -> None:
+    ran = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if ran.returncode:
+        raise RuntimeError((ran.stdout + ran.stderr).strip())
+    check = [sys.executable, "-P", "-c", "from a0lite.core import VERSION; print(VERSION)"]
+    if subprocess.check_output(check, text=True, stderr=subprocess.STDOUT).strip() != version:
+        raise RuntimeError(f"Expected A0 Lite v{version} after the update")
+
+
+@extensible
 async def install(version: str) -> None:
     """Run the installer of that release, which puts it in place of this installation and keeps its environment."""
+    if kind() == "pypi":
+        try:
+            return await asyncio.to_thread(package_install, version)
+        except Exception as error:
+            raise RuntimeError(
+                f"The update failed: {error}\n"
+                "Use the original installer: pip install -U a0lite, uv pip install -U a0lite, "
+                "uv tool upgrade a0lite, or pipx upgrade a0lite"
+            ) from error
     script = await asyncio.to_thread(get, f"{RAW}/v{version}/install.sh")
     path = f"{paths.HOME / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"  # where the installer put uv
     env = {**os.environ, "A0LITE_VERSION": version, "A0LITE_HOME": str(paths.HOME), "PATH": path}
@@ -132,8 +190,6 @@ async def manage(args: str) -> None:
     if not newer(found):
         return ui.write(f"A0 Lite v{core.VERSION} is up to date")
     ui.write("\n".join(filter(None, [title(found), found.get("notice")])))
-    if kind() == "pypi":  # whatever manages that environment installs there
-        return ui.write("Install it with what installed A0 Lite: uv tool upgrade a0lite, or pip install -U a0lite")
     if args == "check" or not (args or box.asking()):
         return ui.write(f"Install it with: {paths.COMMAND} update -y")
     if args or await box.run(box.Box(label="Update now?", choices=[(UPDATE, ""), (LATER, "")])) == UPDATE:

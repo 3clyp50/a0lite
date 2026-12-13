@@ -34,7 +34,12 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
         target = "plugins.a0lite.update.extensions.update"
         extensions.before("core.ui.write")(lambda call: setattr(call, "result", self.written.append(call.args[0])))
         extensions.before(f"{target}.latest")(lambda call: setattr(call, "result", dict(self.release)))
-        extensions.before(f"{target}.install")(lambda call: setattr(call, "result", self.installed.append(call.args[0])))
+
+        @extensions.before(f"{target}.install")
+        def install(call):
+            if self.kind == "script":
+                call.result = self.installed.append(call.args[0])
+
         self.kind = "script"
         extensions.after(f"{target}.kind")(lambda call: setattr(call, "result", self.kind))
 
@@ -54,12 +59,31 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
         self.release = {"version": "1.0.2"}
         await self.update.manage("-y")
         self.assertEqual((self.installed, self.written[-1]), (["1.7.0"], "A0 Lite v1.0.2 is up to date"))
-        self.kind = "pypi"
-        self.release = {"version": "2.0"}
-        await self.update.manage("-y")
-        self.assertIn("pip install -U a0lite", self.written[-1])
         await self.update.manage("off")
         self.assertEqual((self.update.mode(), json.loads((paths.personal() / "config.json").read_text())), ("off", {"update": "off"}))
+
+    async def test_package_updates_use_the_running_environment_or_explain_failure(self):
+        self.kind = "pypi"
+        self.enterContext(mock.patch.object(sys, "prefix", str(self.home)))
+        dist = self.enterContext(mock.patch.object(self.update.metadata, "distribution")).return_value
+        dist.locate_file.return_value = paths.ROOT
+        check = self.enterContext(mock.patch.object(self.update.subprocess, "check_output", return_value="1.6.3"))
+        dist.read_text.return_value = "pip\n"
+        run = self.enterContext(mock.patch.object(self.update.subprocess, "run"))
+        run.return_value.returncode = 0
+        await self.update.manage("check")
+        run.assert_not_called()
+        await self.update.manage("-y")
+        self.assertEqual(run.call_args.args[0], [sys.executable, "-P", "-m", "pip", "install", "--no-input", "a0lite==1.6.3"])
+        self.assertEqual(self.written[-1], "A0 Lite v1.6.3 is installed")
+        check.return_value = "1.0.2"
+        with self.assertRaisesRegex(RuntimeError, "Expected A0 Lite"):
+            await self.update.manage("-y")
+        dist.read_text.return_value = "uv"
+        run.side_effect = FileNotFoundError("uv")
+        with self.assertRaisesRegex(RuntimeError, "pip install -U a0lite"):
+            await self.update.manage("-y")
+        self.assertEqual(run.call_args.args[0], ["uv", "pip", "install", "--python", sys.executable, "a0lite==1.6.3"])
 
     async def test_session_says_above_its_box_that_there_is_an_update_until_f8_and_the_command_asks(self):
         import extensions.input as box
