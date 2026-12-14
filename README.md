@@ -45,6 +45,8 @@ With Python 3.12 or newer you can:
 pip install a0lite
 ```
 
+On Windows, run the same commands inside WSL.
+
 Then run `a0` or `a0lite`.
 
 ## Launch settings
