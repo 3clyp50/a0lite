@@ -63,6 +63,7 @@ class InputTest(unittest.TestCase):
         box = typed(*"one two")
         press(box, undo)
         self.assertEqual((box.text, box.cursor), ("one ", 4))
+        self.assertEqual(box_module.hints(box), ["↵ Send", "⇧↵ Line", "^Z Undo", "^Y Redo"])
         press(box, redo)
         press(box, "shift+ctrl+left")
         insert(box, "paste\ntext")
@@ -99,6 +100,7 @@ class InputTest(unittest.TestCase):
             self.assertEqual(box.text, expected)
 
     def test_history_is_reached_from_the_edges(self):
+        self.assertEqual(box_module.hints(Box()), ["/ Commands"])
         box = typed("draft", "<ctrl+up>")
         box.history = ["first", "second"]
         press(box, "up")
@@ -112,10 +114,10 @@ class InputTest(unittest.TestCase):
         self.assertEqual(box.text, "draft")
         press(box, "undo")
         self.assertEqual(box.text, "")
-        self.assertEqual(box_module.hints(box), ["/ Commands", "^Z Undo", "^Y Redo"])
+        self.assertEqual(box_module.hints(box), ["/ Commands", "↑ Previous", "^Y Redo"])
         press(box, "redo")
         self.assertEqual(box.text, "draft")
-        self.assertEqual(box_module.hints(box), ["↵ Send", "⇧↵ Line", "^Z Undo", "^Y Redo"])
+        self.assertEqual(box_module.hints(box), ["↵ Send", "⇧↵ Line", "^Z Undo"])
 
     def test_menu_filters_picks_and_completes(self):
         commands.command("hello", "Say hello", "hi")(lambda args: None)

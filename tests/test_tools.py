@@ -189,7 +189,10 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("exited with code 3", await run(command="exit 3"))
         self.assertEqual(states[5:], [None, False, True, None, True, True, None, False, False])  # from the question on
         self.assertEqual(self.tools.title("terminal", {"command": "a", "session": 2}), "a")
-        self.assertEqual(self.tools.title("terminal", {"reset": True}), "terminal")
+        self.assertEqual(self.tools.title("terminal", {"input": "yes"}), "yes")
+        self.assertEqual(self.tools.title("terminal", {"command": "", "input": "", "session": 1}), "Waiting for session 1")
+        self.assertEqual(self.tools.title("terminal", {"background": True, "session": 2}), "Background session 2")
+        self.assertEqual(self.tools.title("terminal", {"reset": True}), "Reset session 0")
         self.assertEqual(await run(command="echo $X", session=1), "[no output]")
         self.assertEqual(await run(command="echo $X"), "[no output]")
         self.assertEqual(await run(reset=True), "[The session was reset.]")
@@ -294,8 +297,8 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             enter("one", "enter"), enter("two", "tab"), enter("three", "tab")
             self.assertEqual((steer.waiting, steer.queued, target.text), (["one"], ["two", "three"], ""))
             self.assertEqual(box.notes(), [steer.LISTS[0][0], " └ one", steer.LISTS[1][0], " ├ two", " └ three"])
-            self.assertEqual(box.hints(box.Box("x")), ["⇥ Queue", "↵ Send", "⇧↵ Line", "^Z Undo", "^Y Redo"])
-            self.assertEqual(box.hints(target), ["F6 Pause", "F7 Stop", "/ Commands", "^Z Undo", "^Y Redo"])
+            self.assertEqual(box.hints(box.Box("x")), ["⇥ Queue", "↵ Send", "⇧↵ Line"])
+            self.assertEqual(box.hints(target), ["F6 Pause", "F7 Stop", "/ Commands"])
             box.press(target, "undo")
             self.assertEqual(target.text, "")
             enter("draft", "f5")  # a list goes back into the box whole, and is in no list then

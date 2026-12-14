@@ -652,7 +652,13 @@ def hints(box: Box) -> list[str]:
     if box.label or box.choices is not None:
         return []
     keys = ["↵ Send", "⇧↵ Line"] if box.text else ["/ Commands"]
-    return keys + ["^Z Undo", "^Y Redo"]
+    if not box.text and box.history and box.past != 0:
+        keys.append("↑ Previous")
+    if box.undo:
+        keys.append("^Z Undo")
+    if box.redo:
+        keys.append("^Y Redo")
+    return keys
 
 
 def resizing() -> None:

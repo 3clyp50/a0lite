@@ -198,6 +198,14 @@ def colored(text: str) -> str:
     return "".join(out)
 
 
+@after("extensions.tools.title")
+def title(call: Call) -> None:
+    name, args = call.args
+    if name == "terminal" and not args.get("command") and not args.get("input"):
+        action = "Reset" if args.get("reset") else "Background" if args.get("background") else "Waiting for"
+        call.result = f"{action} session {args.get('session', 0)}"
+
+
 @after("extensions.progress.tint")
 def syntax(call: Call) -> None:
     """A command in its step's row is colored."""
