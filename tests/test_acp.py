@@ -1,4 +1,5 @@
-"""ACP: a client that starts `a0lite acp` as it would, with a model served from the test."""
+"""ACP and pipe clients against real CLI processes and a local model."""
+
 
 import json
 import os
@@ -23,7 +24,12 @@ class Model(BaseHTTPRequestHandler):
         last = body["messages"][-1]
         if last["content"] == "wait":
             return self.waiting.wait(30)
-        call = {"index": 0, "id": "c1", "function": {"name": "terminal", "arguments": '{"command": "echo $A0LITE_SESSION in $PWD $TEST_SCOPE"}'}}
+        if "correction" in last["content"]:
+            last = body["messages"][-2]
+        command = "echo $A0LITE_SESSION in $PWD $TEST_SCOPE"
+        if last["content"] == "/literal\ntext":
+            command = 'for i in {1..100}; do test -f "$HOME/steered" && break; sleep .05; done; ' + command
+        call = {"index": 0, "id": "c1", "function": {"name": "terminal", "arguments": json.dumps({"command": command})}}
         deltas = [{"content": body["model"] + ": " + last["content"].strip()}] if last["role"] == "tool" else [{"content": "On it."}, {"tool_calls": [call]}]
         self.send_response(200)
         self.end_headers()
@@ -52,11 +58,11 @@ class AcpTest(unittest.TestCase):
         (local / ".env").write_text("TEST_SCOPE=local")
         self.sent = 0
 
-    def client(self) -> subprocess.Popen:
+    def client(self, *args) -> subprocess.Popen:
         environment = {**os.environ, "HOME": str(self.home), "A0LITE_HOME": str(self.home / ".a0lite")}
         environment.pop("A0LITE_SESSION", None)
         environment.pop("TEST_SCOPE", None)
-        agent = subprocess.Popen([sys.executable, str(ENTRY), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment, text=True)
+        agent = subprocess.Popen([sys.executable, str(ENTRY), *(args or ["acp"])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment, text=True)
         self.addCleanup(agent.wait)
         self.addCleanup(agent.stdout.close)
         self.addCleanup(agent.stdin.close)
@@ -77,6 +83,42 @@ class AcpTest(unittest.TestCase):
 
     def ask(self, agent: subprocess.Popen, method: str, **params) -> dict:
         return self.answer(agent, self.send(agent, method, **params))[0]
+
+    def test_pipe_steers_and_resumes(self):
+        def request(**fields):
+            agent.stdin.write(json.dumps(fields) + "\n")
+            agent.stdin.flush()
+            self.assertEqual(read()["code"], 0)
+
+        def read():
+            return json.loads(agent.stdout.readline())
+
+        agent = self.client("--isolated", '--config={"model":"child"}', "pipe")
+        chat = read()["session"]
+        request(command="/reasoning high")
+        request(message="/literal\ntext")
+        self.assertEqual(read(), {"delta": "On it."})
+        self.assertEqual(read(), {"assistant": "On it."})
+        self.assertIn("tool", read())
+        request(command="/message correction")
+        (self.home / "steered").touch()
+        while not (event := read()).get("done"):
+            self.assertNotIn("error", event)
+            if "assistant" in event:
+                final = event["assistant"]
+        self.assertIn("child: " + chat, final)
+        self.assertEqual(agent.wait(5), 0)
+        folder = self.home / ".a0lite/chats" / chat
+        history = [json.loads(line) for line in (folder / "messages.jsonl").read_text().splitlines()]
+        self.assertEqual(history[1]["content"], "/literal\ntext")
+        self.assertIn("correction", history[4]["content"])
+        self.assertEqual(json.loads(self.config.read_text()), self.settings)
+        agent = self.client("--isolated", "resume", chat, "pipe")
+        self.assertEqual(read()["session"], chat)
+        request(message="wait")
+        request(command="/stop")
+        self.assertEqual(read(), {"error": "Interrupted"})
+        self.assertEqual(agent.wait(5), 0)
 
     def test_isolated_message_runs_in_a_child_session(self):
         env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(self.home / ".a0lite"), A0LITE_SESSION="parent")

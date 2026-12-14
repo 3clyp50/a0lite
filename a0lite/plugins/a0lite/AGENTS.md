@@ -9,6 +9,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | Plugin | Files in its `extensions/` | Owns |
 | --- | --- | --- |
 | `acp` | `acp.py` | `acp`: A0 Lite as an agent of the Agent Client Protocol: the router a client starts and the worker of each session |
+| `pipe` | `pipe.py` | One isolated, steerable turn over JSON lines |
 | `anthropic` | `anthropic.py` | Claude as a provider: the Messages API of Anthropic |
 | `codex` | `codex.py` | A ChatGPT subscription as a provider: the sign-in, its tokens, the Responses API of Codex |
 | `gemini` | `gemini.py` | Gemini as a provider: the Gemini API of Google |
@@ -41,6 +42,12 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - The model is the session config option `model`, of category `model`: `<provider>/<model id>`, the provider up to the first slash, so `openrouter/openai/gpt-5` is the model `openai/gpt-5` of `openrouter`. `set_option` sets provider and model for the worker alone. Only the current value is offered as a choice; any model of a known provider is accepted. A resumed worker restores the chat’s selection.
 - Not there: the client's file system and terminal (A0 Lite works in its own shell), permission requests (it asks for none), MCP servers, history sent again on `session/load` (so only `session/resume` is offered), images. Nobody can be asked in a worker, so a command takes arguments or reports, as from a shell without a terminal.
 - A worker that ends by itself, as on `/reload` or `/exit`, takes its session with it: the router forgets it, and a request it had not answered stays open. Workers are not stopped while the client runs, also when their session rests.
+
+### Pipe (`pipe/extensions/pipe.py`)
+
+- `a0lite --session= pipe --check` reports `a0lite pipe 1`. `a0lite --isolated [resume <id>] pipe` serves one turn on pipes, not a terminal. Each direction carries UTF-8 JSON objects, one per line. Stdout is protocol only.
+- Read `{"session":"<id>"}`. Send `{"message":"literal prompt"}` once. Before or during the answer send session commands as on the socket: `{"command":"/reasoning high"}` before starting, `/message <text>` to steer, `/stop` to cancel. Wait for `code` (zero on acceptance) before the next request. The controller is trusted like a socket client. Do not queue another turn.
+- `delta` streams text, `assistant` is a complete reply item, `tool` its next action. Only `{"done":true}` succeeds; `error` includes interruption. EOF on input lets the turn finish. The process exits; resume its chat for another turn.
 
 ### Anthropic (`anthropic/extensions/anthropic.py`)
 
