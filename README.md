@@ -57,22 +57,6 @@ On Windows, run the same commands inside WSL.
 
 Then run `a0` or `a0lite`.
 
-## Launch settings
-
-Pass a JSON object before the command to override settings for one process. Later edits still save normally.
-
-```sh
-a0lite --config='{"model":"my-model"}'
-```
-
-Add `--isolated` to save those overrides immediately and keep subsequent edits and secrets in the chat folder. `a0lite resume <id>` restores them. A standalone message waits for the answer.
-
-```sh
-a0lite --isolated --config='{"model":"my-model"}' message "Review the changes"
-```
-
-The child inherits your settings and shell permissions. Keep chat folders private. They can contain a `.env` file.
-
 ## A0 Lite vs Pi
 
 | Metric | A0 Lite 0.10.0 | Pi 1.10.0 |
