@@ -39,10 +39,18 @@ Watch the launch <a href="https://youtu.be/ekjWZNXcfCk">YT video</a>.
 curl -LsSf https://a0lite.agent-zero.ai/install.sh | sh
 ```
 
-With Python 3.12 or newer you can:
+Or with Python 3.12 or newer:
 
 ```sh
 pip install a0lite
+```
+
+Or clone the repository and run `install.sh`:
+
+```sh
+git clone https://github.com/agent0ai/a0lite.git
+cd a0lite
+./install.sh
 ```
 
 On Windows, run the same commands inside WSL.
