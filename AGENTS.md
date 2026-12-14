@@ -79,6 +79,7 @@ Default section order:
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
 
 - Keep replies brief. Lead with the takeaway.
+- Give absolute file paths in replies. Avoid sandbox links.
 - The user reviews all code personally: no ballast, nothing speculative, short readable code over clever code
 - Commit only when the user asks
 - Write `prompts/`, tool descriptions, section intros and skill descriptions terse like Agent Zero. Cut filler. Keep tokens before the first word under 1000 unless extra words save substantially more over the task.
@@ -127,7 +128,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |
 | `a0lite/config.json` | Bundled provider presets at the furthest level of the hierarchy. OpenRouter uses Agent Zero's attribution headers to share its app listing |
 | `tests/` | Standard library contract tests and the opt-in Docker benchmarks behind the README comparison |
-| `.github/assets/` | SVG logo and standalone WebP images for the README dashboard and desktop/iPhone sessions. GitHub blocks embedded images when opening a raw SVG directly. Older PyPI descriptions still use the small SVG previews |
+| `.github/assets/` | The README banner and “YT video” below “Zero telemetry” link to the same launch video. The centered play button in `banner.svg` overlaps the original lettering. The dashboard and desktop/iPhone sessions use standalone WebP images because GitHub blocks embedded images when opening a raw SVG directly. Older PyPI descriptions still use the small SVG previews |
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far, on GitHub and on PyPI |

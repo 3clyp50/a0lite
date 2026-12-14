@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/banner.svg" alt="Agent Zero Lite" width="100%">
+  <a href="https://youtu.be/ekjWZNXcfCk"><img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/banner.svg" alt="Watch the Agent Zero Lite launch video on YouTube" width="100%"></a>
 </p>
 
 <p align="center">
@@ -25,6 +25,8 @@ Agent Zero’s extension system, plugins and code execution, rebuilt into the sm
 - **Extensible all the way down.** Extensions can wrap or replace core functions and extend each other.
 - **Settings at every level.** Configure globally, per folder or per chat. The closest setting wins.
 - **Zero telemetry.** Your agent, not ours.
+
+Watch the launch <a href="https://youtu.be/ekjWZNXcfCk">YT video</a>.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/session.webp" alt="A0 Lite building a bakery website on desktop and checking system health on an iPhone" width="100%"><br>
