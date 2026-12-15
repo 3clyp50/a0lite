@@ -216,6 +216,9 @@ def syntax(call: Call) -> None:
 
 @tool("terminal", config.prompt("terminal"), PARAMETERS)
 async def terminal(command: str = "", input: str = "", reset: bool = False, session: int = 0, background: bool = False) -> str | Result:
+    session = int(str(session))
+    reset = str(reset).lower() == "true"
+    background = str(background).lower() == "true"
     shell = shells.get(session)
     if shell and (reset or shell.exited() is not None):
         shell.close()
