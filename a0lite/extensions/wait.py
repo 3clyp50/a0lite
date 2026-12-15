@@ -26,12 +26,6 @@ async def wake(minutes: float) -> None:
     await kernel.answer(f"The wait of {minutes:g} minutes is over. Continue.")
 
 
-@after("extensions.chat.end")
-def forget(call: Call) -> None:
-    global timer
-    timer = None
-
-
 @after("extensions.statusline.items", order=-2)
 def item(call: Call) -> None:
     call.result["wait"] = Item(f"⏳ {max(1, round((until - time.time()) / 60))}m" if timer else "", "Wait")

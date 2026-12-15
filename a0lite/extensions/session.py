@@ -25,6 +25,7 @@ target = ""  # the session to which this process sends its command
 FOLDER = paths.HOME / "sessions"
 LIMIT = 16 * 2**20  # bytes one message may have
 server: asyncio.Server | None = None  # what this session listens with
+listener: socket.socket | None = None  # claimed before reading a saved chat
 listening: Path | None = None  # its socket
 connections: set[asyncio.StreamWriter] = set()
 captured: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("captured", default=None)  # output of a command from outside
@@ -41,11 +42,21 @@ def file(id: str) -> Path:
 
 def running(id: str) -> bool:
     """Whether a session answers under this id. The socket of one that does not is removed."""
-    with socket.socket(socket.AF_UNIX) as probe:
+    with config.locked():
+        return probe(id)
+
+
+def probe(id: str) -> bool:
+    with socket.socket(socket.AF_UNIX) as client:
+        client.setblocking(False)
         try:
-            probe.connect(str(file(id)))
+            client.connect(str(file(id)))
             return True
-        except OSError:
+        except BlockingIOError:  # a full queue is still a live session
+            return True
+        except FileNotFoundError:
+            return False
+        except ConnectionRefusedError:
             file(id).unlink(missing_ok=True)
             return False
 
@@ -129,9 +140,10 @@ def launch(call: Call) -> None:
     if isolated or overrides is not None:
         if named:
             raise ValueError("Launch options cannot change a running session")
-        os.environ.pop("A0LITE_SESSION", None)
+        named = ""
     target = os.environ.get("A0LITE_SESSION", "") if named is None else named
     if not target or not command:
+        os.environ.pop("A0LITE_SESSION", None)
         chat.launch(command, isolated, overrides or {})
 
 
@@ -167,36 +179,57 @@ def own(call: Call) -> None:
     captured.set(None)  # an answer or a session start asked for from outside is the session's from here on, and is shown there
 
 
+def claim(id: str, *, check: bool = False) -> None:
+    """Check and listen together: asyncio would otherwise replace another process's socket."""
+    global listening, listener
+    with config.locked():
+        if probe(id):
+            raise RuntimeError(f"The chat {id} is open in another session")
+        if check:
+            return
+        FOLDER.mkdir(mode=0o700, exist_ok=True)
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(str(file(id)))
+        listening = file(id)
+        listening.chmod(0o600)
+        listener.listen()
+
+
 @before("extensions.chat.load")
 def in_use(call: Call) -> None:
     id = call.args[0]
-    if id.isalnum() and id != chat.meta.get("id") and running(id):
-        raise RuntimeError(f"The chat {id} is open in another session")
+    if id.isalnum() and id != chat.meta.get("id"):
+        claim(id, check=call.kwargs.get("check", False))
 
 
 @after("extensions.chat.end")
 def leave(call: Call | None = None) -> None:
-    global server, listening
+    global server, listening, listener
+    if not listener:
+        return
+    if listening:
+        listening.unlink(missing_ok=True)
     if server:
         server.close()
         for writer in connections:
             writer.close()
-        listening.unlink(missing_ok=True)
-        server = listening = None
-        os.environ.pop("A0LITE_SESSION", None)
+    else:
+        listener.close()
+    server = listening = listener = None
+    os.environ.pop("A0LITE_SESSION", None)
 
 
 @after("core.kernel.start")
 async def serve(call: Call) -> None:
-    """A session listens under the id of its chat, and gives the id to all it starts as A0LITE_SESSION."""
-    global server, listening
-    if not chat.meta or server:
+    """Even an in-memory conversation has a session for shell callbacks and provider headers."""
+    global server
+    if server:
         return
-    FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    listening = file(chat.meta["id"])
-    server = await asyncio.start_unix_server(answer, path=str(listening), limit=LIMIT)
-    listening.chmod(0o600)
-    os.environ["A0LITE_SESSION"] = chat.meta["id"]
+    id = chat.meta.get("id") or chat.identifier()
+    if not listener:
+        claim(id)
+    server = await asyncio.start_unix_server(answer, sock=listener, limit=LIMIT)
+    os.environ["A0LITE_SESSION"] = id
     os.environ["A0LITE"] = paths.COMMAND  # how a shell reaches a0lite, also where it is not on PATH
 
 

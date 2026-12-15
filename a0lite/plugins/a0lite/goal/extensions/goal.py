@@ -42,8 +42,7 @@ def describe() -> str:
     return f"Goal {goal()['state']}: {goal()['text']}" if goal() else "No goal"
 
 
-@after("extensions.chat.end")
-def reset(call: Call | None = None) -> None:
+def reset() -> None:
     global rounds, idle
     rounds = idle = 0
 

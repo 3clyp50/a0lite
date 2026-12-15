@@ -111,7 +111,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 14. A process keeps its own settings. It reads the settings once, when it starts, and holds them in memory. A change applies to the process that made it and is saved to disk; every other running process keeps what it has until it starts again. Nothing reaches into the settings of another instance.
 15. Everyone owns its concepts. Layers run top to bottom: kernel, `core/`, `extensions/`, bundled plugins, third-party plugins. A concept lives whole in the module that owns it; no module holds one it does not own, and none that belongs further down. A module offers extensible places, such as rows above the input box; whoever fills one owns what it puts there.
 16. Nothing unused. What nothing uses goes: code, entries, settings, docs. Nothing is kept for later. The exception is what exists to be extended or used by extensions and plugins: a function, an option, a value of a setting.
-17. One chat per process. A process holds one conversation, in its own memory. Whoever needs several starts a process for each, as ACP does, so a faulty plugin breaks one chat only.
+17. One chat per process lifetime. Changing chats starts fresh. Extensions may keep state in memory without resetting it for another chat. Whoever needs several starts a process for each, as ACP does, so a faulty plugin breaks one chat only.
 
 ## Architecture
 
@@ -126,7 +126,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `a0lite/skills/` | Built-in skills: `a0lite_docs`, what the agent reads to control and extend A0 Lite |
 | `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `compaction-summary.md`, what goes around the summary, `compaction-continue.md`, what tells the model to go on after a compaction between tool calls, `steer.md`, what goes around a message that joins a running turn, `tools.md`, how a model without function calling is told to call tools, `terminal.md`, the description of the `terminal` tool, and `skills.md`, `context.md`, `cwd.md` and `date.md`, the sections of the system prompt of these names |
 | `a0lite/plugins/` | The plugin contract and the bundled plugins in `plugins/a0lite/`: `acp`, `pipe`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |
-| `a0lite/config.json` | Bundled provider presets at the furthest level of the hierarchy. OpenRouter uses Agent Zero's attribution headers to share its app listing |
+| `a0lite/config.json` | Bundled provider presets at the furthest level of the hierarchy. OpenRouter uses Agent Zero's attribution headers to share its app listing. OpenCode Zen and Go send `$A0LITE_SESSION` as `x-opencode-session` for routing and prompt caching |
 | `tests/` | Standard library contract tests and the opt-in Docker benchmarks behind the README comparison |
 | `.github/assets/` | The README banner and “YT video” below “Zero telemetry” link to the same launch video. The centered play button in `banner.svg` overlaps the original lettering. The dashboard and desktop/iPhone sessions use standalone WebP images because GitHub blocks embedded images when opening a raw SVG directly. Older PyPI descriptions still use the small SVG previews |
 | `install.sh` | Installer, also what an update runs |
@@ -154,7 +154,7 @@ Skills shared with other agents live in `.agents/skills/<name>/SKILL.md` along t
 
 Settings are JSON, because the standard library reads and writes it. The `config.json` files of all roots are merged key by key, and so are their `.env` files; the closest root wins. A process reads them when it starts and keeps the result: a setting changed by another process, or by hand, applies from the next start or `/reload` (Zen 14). Secrets live in `.env` and `config.json` refers to them as `$NAME`. Settings that A0 Lite saves go to the user's own root for the closest folder that has any root, and to the global root when there is none; secrets normally go to the `.env` of the global root. `core/config.py` owns all of this.
 
-Launch options precede the command. `--config='{"model":"..."}'` merges a JSON object for this process only. Later explicit edits save normally. `--isolated` inherits the same settings, saves launch overrides immediately and directs settings and secrets to `chats/<id>/config.json` and `.env`. Resuming that chat restores its layer. Only settings and secrets are isolated. Project trust, plugin installation and shell permissions are unchanged. Treat the chat folder as private.
+Launch options precede the command. `--config='{"model":"..."}'` merges a JSON object for this process only. Later explicit edits save normally. `--isolated` inherits the same settings, saves launch overrides immediately and directs settings and secrets to `chats/<id>/config.json` and `.env`. Resuming that chat restores its layer. `/clear` and `/new` start an empty chat with independent copies of the isolated settings and secrets. Only settings and secrets are isolated. Project trust, plugin installation and shell permissions are unchanged. Treat the chat folder as private.
 
 ### Imports
 
@@ -177,7 +177,7 @@ A plugin is a folder `plugins/<author>/<repo>/` with a `plugin.json`, `extension
 
 ### Lifetimes
 
-- The process loads settings and extensions once. Exit and reload share `extensions.commands.shutdown`.
+- The process loads settings and extensions once. Exit and all restarts share `extensions.commands.shutdown`. `/new`, `/clear`, `/resume <id>`, `/reload` and `/cwd <path>` replace the process through `extensions.commands.restart`.
 - `extensions.chat` owns the current chat, its files and its background tasks. Prepare a replacement before ending the current chat. Each extension releases its own resources on `chat.end`.
 - `core.kernel.answer` serializes turns. `extensions.agent` owns the conversation and the work of a turn. A turn can finish, fail or be interrupted without ending the chat.
 

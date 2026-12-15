@@ -178,14 +178,6 @@ def follow(call: Call) -> None:
         chat.start(send("\n\n".join(take(waiting)) or queued.pop(0)))
 
 
-@after("extensions.chat.end")
-def forget(call: Call) -> None:
-    global paused
-    paused = None
-    waiting.clear()
-    queued.clear()
-
-
 @after("extensions.input.notes")
 def show(call: Call) -> None:
     call.result += ["Pauses once the running tools are done (F6 resume)"] * bool(paused and kernel.busy())

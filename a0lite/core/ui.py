@@ -86,5 +86,9 @@ def clear() -> None:
 @extensible
 async def read() -> str | None:
     """Next user input, None at end of input."""
-    line = sys.stdin.readline()
-    return line.rstrip("\n") if line else None
+    if sys.stdin is sys.__stdin__ and not sys.stdin.isatty():
+        # Do not read past this line: a restart must inherit the rest of the pipe.
+        line = sys.stdin.buffer.raw.readline().decode(sys.stdin.encoding, sys.stdin.errors)
+    else:
+        line = sys.stdin.readline()
+    return line.removesuffix("\n").removesuffix("\r") if line else None

@@ -30,18 +30,20 @@ class ChatTest(unittest.TestCase):
 
         self.chat = chat
 
+    def launch(self, *args, text="", ok=True):
+        env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(paths.HOME))
+        env.pop("A0LITE_SESSION", None)
+        result = subprocess.run([sys.executable, paths.ROOT / "__main__.py", *args], input=text, capture_output=True, text=True, env=env, timeout=10)
+        self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+        if ok:
+            self.assertEqual(result.stderr, "")
+        return result.stdout if ok else result.stderr
+
     def test_launch_settings(self):
         file = paths.personal() / "config.json"
         file.parent.mkdir(parents=True)
         file.write_text('{"provider":"openrouter","model":"default"}')
-        env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(paths.HOME))
-        env.pop("A0LITE_SESSION", None)
-
-        def run(*args, text="", ok=True):
-            result = subprocess.run([sys.executable, paths.ROOT / "__main__.py", *args], input=text, capture_output=True, text=True, env=env, timeout=10)
-            self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
-            return result.stdout if ok else result.stderr
-
+        run = self.launch
         for bad in ("[]", "{"):
             self.assertIn("--config", run("--isolated", "--config=" + bad, ok=False))
         self.assertIn("running session", run("--session=parent", "--isolated", "model", ok=False))
@@ -52,7 +54,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(json.loads(file.read_text()), {"provider": "openrouter", "model": "default", "verbosity": "minimal"})
         normal = file.read_text()
         values = {"model": "private", "plugins": {"a0lite/goal": False}}
-        run("--isolated", "--config=" + json.dumps(values))
+        run("--isolated", "--config=" + json.dumps(values), "new")
         folder, = (paths.HOME / "chats").iterdir()
         local = folder / "config.json"
         self.assertEqual(json.loads(local.read_text()), values)
@@ -63,54 +65,44 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(json.loads(local.read_text()), dict(values, model="changed"))
         self.assertEqual(file.read_text(), normal)
 
-    def test_switch_restores_settings_and_secrets(self):
-        chat = self.chat
-        with mock.patch.dict(os.environ, TEST_SECRET="base"), mock.patch.dict(config.started, {}, clear=True):
-            chat.new()
-            chat.save()
-            normal = chat.folder()
-            chat.isolated = True
-            chat.new()
-            private = chat.folder()
-            from extensions import commands as builtins
+    def test_new_and_clear_clone_only_the_isolated_layer(self):
+        run = self.launch
+        run("--isolated", '--config={"provider":"openrouter","model":"private"}', text="/model changed\n")
+        folder, = (paths.HOME / "chats").iterdir()
+        local = folder / "config.json"
+        (folder / ".env").write_text("TEST_CHAT_ONLY=enabled\n")
+        (folder / "messages.jsonl").write_text('{"role":"user","content":"original"}\n')
+        run("resume", folder.name, text="/title Original\n/new\n/title Second\n/clear\n/title Third\n")
+        chats = {config.read(d / "meta.json")["title"]: d for d in folder.parent.iterdir()}
+        self.assertEqual(set(chats), {"Original", "Second", "Third"})
+        for title in ("Second", "Third"):
+            new = chats[title]
+            self.assertEqual(config.read(new / "config.json"), config.read(local))
+            self.assertEqual(config.variables(new), {"TEST_CHAT_ONLY": "enabled"})
+            self.assertEqual((new / ".env").stat().st_mode & 0o777, 0o600)
+            self.assertFalse((new / "messages.jsonl").exists())
+        run("resume", chats["Third"].name, "model", "other")
+        self.assertEqual(run(text=f"/resume {folder.name} model\n/model\n"), "changed\nchanged\n")
+        self.assertFalse((paths.personal() / ".env").exists())
 
-            with mock.patch.object(os, "execve") as execute:
-                builtins.restart([])
-                self.assertEqual(execute.call_args.args[1][-3:], ["--isolated", "resume", private.name])
-            chat.isolated = False
-            chat.load(private.name)
-            config.set_env("TEST_SECRET", "private")
-            config.save({"model": "private"})
-            self.assertEqual((private / ".env").stat().st_mode & 0o777, 0o600)
-            self.assertFalse((paths.personal() / ".env").exists())
-
-            for name, bad in ((".env", "BAD=\0"), ("config.json", "[]")):
-                (normal / "config.json").write_text("{}")
-                file = normal / name
-                file.write_text(bad)
-                with self.assertRaises(ValueError):
-                    chat.load(normal.name)
-                file.unlink()
-                self.assertEqual((chat.folder(), config.closest(), os.environ["TEST_SECRET"]), (private, private, "private"))
-
-            @extensions.after("extensions.chat.end")
-            def closing(call):
-                if os.environ["TEST_SECRET"] == "private":
-                    config.save({"closed": True})
-                    config.set_env("ON_CLOSE", "private")
-
-            chat.load(normal.name)
-            self.assertTrue(config.read(private / "config.json")["closed"])
-            self.assertIn("ON_CLOSE=private", (private / ".env").read_text())
-            self.assertNotIn("closed", config.load())
-            self.assertNotIn("ON_CLOSE", os.environ)
-            self.assertFalse((paths.personal() / ".env").exists())
-            self.assertEqual(os.environ["TEST_SECRET"], "base")
-            self.assertNotIn("model", config.load())
-            chat.load(private.name)
-            self.assertEqual((os.environ["TEST_SECRET"], config.load()["model"]), ("private", "private"))
-            chat.new()
-            self.assertEqual(config.closest(), paths.personal())
+    def test_piped_switch_reloads_plugins_and_leaves_isolated_secrets_behind(self):
+        self.chat.write(self.chat.fresh("normal"), [], [])
+        private = self.chat.folder("private")
+        self.chat.write(self.chat.fresh("private"), [], [])
+        (private / "config.json").write_text('{"plugins":{"a0lite/goal":false}}')
+        (private / ".env").write_text("TEST_CHAT_ONLY=yes\n")
+        folder = paths.personal() / "extensions"
+        folder.mkdir(parents=True)
+        (folder / "probe.py").write_text("""from core import config, ui
+from core.commands import command
+@command("probe", "Which layer is active?")
+def probe(args):
+    ui.write("private" if config.resolve("$TEST_CHAT_ONLY") else "normal")
+""")
+        self.assertEqual(self.launch(text="/resume private probe\n/resume normal probe\n"), "private\nnormal\n")
+        self.assertNotIn("/goal ", self.launch(text="/resume private help\n"))
+        self.assertIn("/goal ", self.launch("resume", "private", text="/plugins on a0lite/goal\n/new\n/help\n"))
+        self.assertIn("/goal ", self.launch(text="/clear\n/help\n"))
 
     def test_chat_is_saved_with_the_first_message_and_loads_again(self):
         chat = self.chat
@@ -129,77 +121,61 @@ class ChatTest(unittest.TestCase):
         chat.record("in", "hello\u2028there\x85")  # line breaks of other kinds end no record
         self.assertEqual(json.loads((folder / "meta.json").read_text())["cwd"], str(self.home))
         id, events = chat.meta["id"], list(chat.events)
-        chat.new()
-        self.assertFalse(chat.load("missing"))
-        self.assertTrue(chat.load(id))
+        chat.events.clear()
+        chat.box.history.clear()
+        chat.load(id)
         self.assertEqual(chat.events, events)
         self.assertEqual(chat.box.history, [str(n) for n in range(2, 12)])
 
-    def test_only_a_successful_switch_resets_the_chat(self):
-        from extensions import agent, cache, compact, paste, steer, terminal
-        from plugins.a0lite.goal.extensions import goal
+    def test_resume_claims_the_chat_before_reading_history(self):
+        from extensions import session
 
-        chat, changes = self.chat, []
-        extensions.after("extensions.chat.switch")(lambda call: changes.append(chat.meta["id"]))
-        chat.new()
-        chat.save()
-        target = chat.folder()
-        chat.new()
-        current = chat.folder()
-        chat.record("out", "here")
-        chat.box.history.append("hi")
-        agent.keep({"role": "user", "content": "hi"})
-        agent.attach({"type": "text", "text": "pending"})
-        marker = paste.mark("x" * 2000)
-        steer.queued.append("later")
-        steer.paused = asyncio.Event()
-        terminal.shells[0] = shell = mock.Mock()
-        cache.seen, compact.counted = 42, (1, 42)
-        goal.rounds, goal.idle = 3, 1
+        chat = self.chat
+        chat.write(chat.fresh("shared"), [], [])
 
-        with self.assertRaises(LookupError):
-            asyncio.run(commands.run("resume missing title wrong"))
-        for name, bad in (("messages.jsonl", "{"), ("messages.jsonl", "{}"), ("inputs.json", "[1]"), ("scrollback.jsonl", "{}"), ("meta.json", "{}")):
-            file = target / name
-            original = file.read_text() if file.exists() else ""
-            file.write_text(bad)
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                chat.load(target.name)
-            file.write_text(original)
+        def read(path):
+            self.assertIn("open in another session", self.launch("resume", path.name, ok=False))
+            return []
 
-        self.assertEqual(changes, [target.name, current.name])
-        self.assertEqual((chat.folder(), chat.saved, chat.first), (current, False, ""))
-        self.assertEqual((chat.events[0]["text"], chat.box.history, agent.messages[0]["content"]), ("here", ["hi"], "hi"))
-        self.assertEqual((cache.seen, compact.counted, steer.queued), (42, (1, 42), ["later"]))
-        self.assertIsNotNone(steer.paused)
-        self.assertEqual((goal.rounds, goal.idle), (3, 1))
-        self.assertEqual(agent.content(marker), "x" * 2000)
-        self.assertTrue(agent.attachments)
-        shell.close.assert_not_called()
+        with mock.patch.dict(os.environ), mock.patch.object(chat, "history", side_effect=read) as history:
+            try:
+                chat.load("shared")
+                history.assert_called_once()
+                self.assertTrue(session.running("shared"))
+            finally:
+                chat.end()
+        self.assertFalse(session.running("shared"))
+        self.launch("resume", "shared")
 
-        self.assertTrue(chat.load(target.name))
-        self.assertEqual(changes, [target.name, current.name, target.name])
-        self.assertEqual((cache.seen, compact.counted, steer.queued), (0, (0, 0), []))
-        self.assertIsNone(steer.paused)
-        self.assertEqual((goal.rounds, goal.idle), (0, 0))
-        self.assertEqual((agent.content(marker), agent.attachments), (marker, []))
-        shell.close.assert_called_once()
-
-    def test_resume_discards_piped_input_even_without_a_message_log(self):
-        from extensions import agent
+    def test_refused_switch_leaves_the_running_chat_alone(self):
+        from extensions import agent, session
 
         chat = self.chat
         chat.new()
-        chat.save()
-        saved = chat.meta["id"]
-        chat.end()
-        agent.keep({"role": "user", "content": "piped"})
+        chat.write(chat.fresh("target"), [], [])
+        target = chat.folder("target")
+        current = chat.folder()
+        chat.record("out", "here")
+        agent.keep({"role": "user", "content": "hi"})
         agent.attach({"type": "text", "text": "pending"})
-        with mock.patch.dict(os.environ), mock.patch.object(sys, "stdin", io.StringIO("/title\n")), mock.patch.object(chat.ui, "write") as write:
-            asyncio.run(commands.run(f"resume {saved} title first"))
-            write.assert_called_with("first")
-            self.assertEqual((agent.messages, agent.attachments), ([], []))
-            chat.end()
+        with mock.patch.object(chat.commands, "restart") as restart:
+            with self.assertRaises(LookupError):
+                chat.change("missing")
+            with mock.patch.object(session, "probe", return_value=True), self.assertRaises(RuntimeError):
+                chat.change("target")
+            (target / "config.json").write_text("{}")
+            for name, bad in (("messages.jsonl", "{"), ("messages.jsonl", "{}"), ("inputs.json", "[1]"), ("scrollback.jsonl", "{}"),
+                              ("meta.json", "{}"), (".env", "BAD=\0"), ("config.json", "[]")):
+                file = target / name
+                original = file.read_text() if file.exists() else ""
+                file.write_text(bad)
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    chat.change("target", "title wrong")
+                file.write_text(original)
+            restart.assert_not_called()
+        self.assertEqual((chat.folder(), chat.saved, chat.first), (current, False, ""))
+        self.assertEqual((chat.events[0]["text"], agent.messages[0]["content"]), ("here", "hi"))
+        self.assertTrue(agent.attachments)
 
     def test_chat_work_ends_on_clear_reload_and_exit(self):
         from extensions import background, session, steer, terminal, wait
@@ -218,11 +194,9 @@ class ChatTest(unittest.TestCase):
                 wait.wait("10")
                 timer, watch = wait.timer, background.watch
                 steer.message("old chat")
-                if action == "clear":
-                    await commands.run("clear")
-                elif action == "reload":
+                if action != "exit":
                     with mock.patch.object(os, "execve") as execute:
-                        builtins.reload("")
+                        await commands.run(action)
                         self.assertIs(execute.call_args.args[2], config.started)
                     chat.new()
                     await chat.kernel.start()
@@ -242,13 +216,11 @@ class ChatTest(unittest.TestCase):
         chat = self.chat
         ids = []
         for stamp, inputs in ((1000, ["first", "/help"]), (2000, ["/init"])):
-            chat.new()
-            chat.box.history.extend(inputs)
-            chat.save()
-            os.utime(chat.folder() / "scrollback.jsonl", (stamp, stamp))
-            ids.append(chat.meta["id"])
+            ids.append(chat.identifier())
+            chat.write(chat.fresh(ids[-1]), inputs, [])
+            os.utime(chat.folder(ids[-1]) / "scrollback.jsonl", (stamp, stamp))
         self.assertEqual(chat.chats(), [(ids[1], 2000, ""), (ids[0], 1000, "first")])
-        (chat.folder() / "inputs.json").write_text("null")
+        (chat.folder(ids[-1]) / "inputs.json").write_text("null")
         self.assertEqual(chat.chats(), [(ids[0], 1000, "first")])
 
     def test_cleanup_asks_and_deletes_the_chats_nothing_was_written_to_for_the_days_given(self):
@@ -257,12 +229,13 @@ class ChatTest(unittest.TestCase):
 
         chat, folders = self.chat, []
         for days in (40, 20, 10, 0):
-            chat.new()
-            chat.save()
-            (chat.folder() / "uploads").mkdir()
-            for file in (*chat.folder().iterdir(), chat.folder()):
+            id = chat.identifier()
+            chat.write(chat.fresh(id), [], [])
+            folder = chat.folder(id)
+            (folder / "uploads").mkdir()
+            for file in (*folder.iterdir(), folder):
                 os.utime(file, (file.stat().st_mtime - days * 86400,) * 2)
-            folders.append(chat.folder())
+            folders.append(folder)
         chat.new()
         chat.save()  # the open chat stays however old it is
         os.utime(chat.folder() / "scrollback.jsonl", (0, 0))

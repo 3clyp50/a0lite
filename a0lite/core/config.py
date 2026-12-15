@@ -19,7 +19,6 @@ started: dict[str, str] = {}  # the environment this process was started with, b
 layers: dict[Path, dict] | None = None  # retained so forgetting a setting reveals the next layer
 settings: dict = {}
 local: Path | None = None
-previous: dict[str, str | None] = {}  # environment under the local layer
 
 
 def merge(base: dict, new: dict) -> dict:
@@ -94,6 +93,8 @@ def update(edit=None, *, persist=True) -> None:
     if layers is None:
         files = (root / "config.json" for root in reversed(paths.roots()))
         layers = {file: read(file) for file in files}
+    if local and (file := local / "config.json") not in layers:
+        layers[file] = read(file)
     if edit:
         file = closest() / "config.json"
         edit(layers.setdefault(file, {}))
@@ -102,30 +103,10 @@ def update(edit=None, *, persist=True) -> None:
         merge(merged, copy.deepcopy(layer))
     settings = merged
     if edit and persist:
-        store(file, edit)
-
-
-def store(file: Path, edit) -> dict:
-    """Apply one edit to the latest file while holding the instance lock."""
-    with locked():
-        current = read(file)
-        if edit(current) is not UNSET:
-            write(file, json.dumps(current, indent=2) + "\n")
-    return current
-
-
-@extensible
-def select(root: Path | None, values: dict) -> None:
-    """Replace the writable layer, keeping the process's underlying settings."""
-    global local
-    if layers is None:
-        update()
-    if local:
-        layers.pop(local / "config.json")
-    local = root
-    if root:
-        layers[root / "config.json"] = values
-    update()
+        with locked():
+            current = read(file)
+            if edit(current) is not UNSET:
+                write(file, json.dumps(current, indent=2) + "\n")
 
 
 @extensible
@@ -154,12 +135,12 @@ def forget(*keys: str) -> None:
 
 
 @extensible
-def env(*, include_local: bool = True) -> dict[str, str]:
+def env() -> dict[str, str]:
     """The variables in the .env files of all config roots."""
     found = {}
     for root in reversed(paths.roots()):
         found.update(variables(root))
-    if include_local and local:
+    if local:
         found.update(variables(local))
     return found
 
@@ -175,37 +156,9 @@ def variables(root: Path) -> dict[str, str]:
     return {key: value for key, value in map(variable, text.splitlines()) if key}
 
 
-@contextmanager
-def switching(root: Path | None, overrides: dict):
-    """Prepare the next layer first. Keep the current one through teardown."""
-    values = {}
-    extra = variables(root) if root else {}
-    if root:
-        file = root / "config.json"
-        if overrides or not file.exists():
-            values = store(file, lambda current: merge(current, overrides))
-        elif root != local:
-            values = read(file)
-    yield
-    if root != local:
-        select(root, values)
-    for key, value in previous.items():
-        if value is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = value
-    previous.clear()
-    for key, value in extra.items():
-        if key not in started:
-            previous[key] = os.environ.get(key)
-            os.environ[key] = value
-
-
 @extensible
 def set_env(name: str, value: str) -> None:
     """Set a variable for this process and keep it in the `.env` of the local or global root, readable by the user only."""
-    if local:
-        previous.setdefault(name, os.environ.get(name))
     os.environ[name] = value
     file = (local or paths.personal()) / ".env"
     with locked():
@@ -236,6 +189,6 @@ def resolve(value: str) -> str:
 def load_env(call: Call) -> None:
     """Variables from .env files join the environment at boot; one that is already set stays."""
     started.update(os.environ)
-    for name, value in env(include_local=False).items():
+    for name, value in env().items():
         os.environ.setdefault(name, value)
 

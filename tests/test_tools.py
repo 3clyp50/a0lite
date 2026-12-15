@@ -400,6 +400,9 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         from plugins.a0lite.goal.extensions import goal
 
         chat.new()
+        self.enterContext(mock.patch.dict(os.environ))
+        self.addCleanup(chat.end)
+        await kernel.start()
         chat.meta["goal"] = {"text": "finish", "state": "active"}
         steer.queued.extend(["next", "later"])
         started = asyncio.Event()
@@ -415,8 +418,9 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(first.done() and kernel.busy())
             self.assertEqual((goal.rounds, steer.queued), (0, ["later"]))
             steer.pause()
-            with self.assertRaisesRegex(RuntimeError, "being answered"):
-                await chat.clear("")
+            for command in ("/clear", "/new", "/resume other"):
+                with self.assertRaisesRegex(RuntimeError, "being answered"):
+                    await kernel.handle(command)
             steer.stop()
             with self.assertRaises(asyncio.CancelledError):
                 await kernel.turn

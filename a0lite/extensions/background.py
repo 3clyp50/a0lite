@@ -52,12 +52,6 @@ def waited(call: Call) -> None:
         watch = chat.start(wake())
 
 
-@after("extensions.chat.end")
-def forget(call: Call) -> None:
-    global watch
-    watch = None
-
-
 @after("extensions.statusline.items", order=-2)
 def item(call: Call) -> None:
     running = len(terminal.running())

@@ -19,6 +19,7 @@ from core import config, kernel, paths, ui
 from core.commands import command
 from core.extensions import UNSET, Call, after, before, extensible
 
+from . import commands
 from . import input as box
 
 INPUTS = 10  # inputs kept in inputs.json
@@ -29,7 +30,8 @@ events: list[dict] = []  # its scrollback in order: {"kind": "out" | "err" | "in
 saved = False  # whether the chat is on disk
 first = ""  # a command the resumed session runs when it is up
 tasks: set[asyncio.Task] = set()  # work that belongs to this chat, beyond any one turn
-isolated = False  # --isolated follows the process across chats
+isolated = False  # explicit --isolated
+running = False
 overrides: dict = {}
 
 
@@ -46,27 +48,27 @@ def launch(argv: list[str], isolate: bool, values: dict) -> None:
     command, _, args = " ".join(argv).strip().partition(" ")
     if command.lstrip("/-") == "resume":
         id = args.strip().partition(" ")[0]
-        if id.isalnum() and (root := layer(id)):
-            config.select(root, config.read(root / "config.json"))
+        if id.isalnum():
+            config.local = layer(id)
     elif isolated:
         id = identifier()
-        config.select(layer(id), {})
+        config.local = layer(id)
 
         @before("core.kernel.run", order=2)  # after trust
         def open_chat(call: Call) -> None:
             if call.result is UNSET:
                 new(id)
 
-    if values:
+    if config.local:
+        overrides = values
+    if values or config.local:
         config.save(values, persist=False)
-        if isolated or config.local:
-            overrides = values
 
 
 @extensible
 def layer(id: str) -> Path | None:
     """An explicit --isolated or a saved config makes this chat its own writable layer."""
-    root = paths.HOME / "chats" / id
+    root = folder(id)
     return root if isolated or (root / "config.json").is_file() else None
 
 
@@ -87,8 +89,8 @@ class Recorder:
         return getattr(self.stream, name)
 
 
-def folder() -> Path:
-    return paths.HOME / "chats" / meta["id"]
+def folder(id: str = "") -> Path:
+    return paths.HOME / "chats" / (id or meta["id"])
 
 
 def line(event: dict) -> str:
@@ -111,45 +113,24 @@ def start(work) -> asyncio.Task:
 
 @extensible
 def end() -> None:
-    """Release the current chat before replacing it or leaving the process."""
-    global first, saved
+    """Release resources before exit or process replacement."""
     for task in tasks:
         if not task.done() and task is not asyncio.current_task():
             task.cancel()
     tasks.clear()
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, Recorder):
-            stream.pending = ""
-    first, saved = "", False
-    meta.clear()
-    events.clear()
-    box.history.clear()
 
 
-@extensible
-def switch(path: Path | None, info: dict, scrollback: list[dict], inputs: list[str]) -> None:
-    """Make a chat current. Extensions read their files before the switch and reset their state after it."""
-    global saved, overrides
-    with config.switching(layer(info["id"]), overrides):
-        end()
-    overrides = {}
-    meta.update(info)
-    events[:] = scrollback
-    box.history[:] = inputs
-    saved = path is not None
-    if config.local and not saved:
-        save()
+def fresh(id: str) -> dict:
+    return dict(id=id, created=time.strftime("%Y-%m-%d %H:%M:%S"), cwd=str(Path.cwd()))
 
 
 @extensible
 def new(id: str = "") -> None:
-    """Open an empty chat."""
-    info = dict(
-        id=id or identifier(),
-        created=time.strftime("%Y-%m-%d %H:%M:%S"),
-        cwd=str(Path.cwd()),
-    )
-    switch(None, info, [], [])
+    """Open an empty chat at startup."""
+    meta.update(fresh(id or identifier()))
+    if config.local:
+        config.save(overrides)
+        save()
 
 
 @extensible
@@ -165,11 +146,16 @@ def record(kind: str, text: str) -> None:
 def save() -> None:
     """Write the chat to disk."""
     global saved
-    config.write(folder() / "inputs.json", json.dumps(box.history[-INPUTS:], indent=2))
-    if not saved:
-        config.write(folder() / "scrollback.jsonl", "".join(map(line, events)))
-    config.write(folder() / "meta.json", json.dumps(meta, indent=2))
+    write(meta, box.history[-INPUTS:], None if saved else events)
     saved = True
+
+
+def write(info: dict, inputs: list, scrollback: list | None) -> None:
+    path = folder(info["id"])
+    config.write(path / "inputs.json", json.dumps(inputs, indent=2))
+    if scrollback is not None:
+        config.write(path / "scrollback.jsonl", "".join(map(line, scrollback)))
+    config.write(path / "meta.json", json.dumps(info, indent=2))
 
 
 @extensible
@@ -191,19 +177,28 @@ def history(path: Path) -> list[str]:
 
 
 @extensible
-def load(id: str) -> bool:
-    """Make a saved chat the current one; False when no chat has this id."""
-    path = paths.HOME / "chats" / id
-    if not (id.isalnum() and (path / "meta.json").is_file()):
-        return False
+def load(id: str, *, check: bool = False) -> None:
+    """Read a saved chat. Before a restart, validate it without changing the running chat."""
+    global saved
+    if not id.isalnum() or not (folder(id) / "meta.json").is_file():
+        raise LookupError(f"No chat with the id {id!r}")
+    path = folder(id)
     info = json.loads((path / "meta.json").read_text(encoding="utf-8"))
     if not isinstance(info, dict) or info.get("id") != id:
         raise ValueError(f"Invalid chat {id}")
     scrollback = lines(path / "scrollback.jsonl")
     if any(not isinstance(row, dict) or row.get("kind") not in ("in", "out", "err") or not isinstance(row.get("text"), str) for row in scrollback):
         raise ValueError(f"Invalid scrollback for chat {id}")
-    switch(path, info, scrollback, history(path))
-    return True
+    inputs = history(path)
+    if check:
+        if root := layer(id):
+            config.read(root / "config.json")
+            config.variables(root)
+    else:
+        meta.update(info)
+        events[:] = scrollback
+        box.history[:] = inputs
+        saved = True
 
 
 @extensible
@@ -276,14 +271,46 @@ def resized(call: Call) -> None:
         redraw()
 
 
+@extensible
+def clone(source: Path) -> str:
+    """Only the isolated settings and secrets belong in the new chat."""
+    id = identifier()
+    root = folder(id)
+    root.mkdir(mode=0o700)
+    try:
+        config.write(root / "config.json", (source / "config.json").read_text(encoding="utf-8"))
+        if (source / ".env").is_file():
+            config.write(root / ".env", (source / ".env").read_text(encoding="utf-8"))
+        write(fresh(id), [], [])
+    except Exception:
+        shutil.rmtree(root)
+        raise
+    return id
+
+
+@extensible
+def change(id: str = "", command: str = "") -> None:
+    """Validate the destination before giving up this session."""
+    if id:
+        load(id, check=True)
+    else:
+        if config.local:
+            id = clone(config.local)
+        ui.clear()
+    argv = ["--isolated"] if isolated else []
+    if id:
+        argv.extend(["resume", id])
+        if command:
+            argv.append(command)
+    commands.restart(argv)
+
+
 @command("clear", "Clear the screen and start a new chat", "new")
 async def clear(args: str) -> None:
-    if meta:
-        new()
-    else:
-        end()  # piped input stays in memory
+    if running:
+        return change()
     ui.clear()
-    await kernel.start()
+    await kernel.session()
 
 
 @command("resume", "Continue a saved chat: resume, or resume <id> [command to run in it]")
@@ -294,18 +321,21 @@ async def resume(args: str) -> None:
             return list_chats()
         if not (args := await box.run(box.Box(label="Resume a chat", choices=choices))):
             return None
+        return change(args)
     id, _, command = args.partition(" ")
-    running = bool(meta)
-    if not load(id):
-        raise LookupError(f"No chat with the id {id!r}")
+    if running:
+        return change(id, command)
+    load(id)
+    if config.local and (overrides or not (config.local / "config.json").exists()):
+        config.save(overrides)
     first = command
-    return await (kernel.start() if running else kernel.session())
+    await kernel.session()
 
 
 @before("extensions.commands.restart")
 def stay(call: Call) -> None:
     """A reload goes on with the chat, when it is on disk; a command it was given is run in it."""
-    if saved:
+    if saved and call.kwargs.get("resume"):
         argv = call.args[0]
         argv[:0] = ["resume", meta["id"]]
         if isolated:
@@ -325,10 +355,11 @@ async def run_first(call: Call) -> None:
 @before("core.kernel.start")
 def begin(call: Call) -> None:
     """An interactive session records the chat it was given, or opens its first one."""
+    global running
+    running = True
     if not box.on_terminal():
         return
-    if not isinstance(sys.stdout, Recorder):
-        sys.stdout, sys.stderr = Recorder(sys.stdout, "out"), Recorder(sys.stderr, "err")
+    sys.stdout, sys.stderr = Recorder(sys.stdout, "out"), Recorder(sys.stderr, "err")
     if not meta:
         new()
     elif saved and events:

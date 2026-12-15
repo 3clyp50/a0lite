@@ -112,7 +112,7 @@ async def receive(call: Call) -> None:
         reply(answer)
 
 
-@before("extensions.chat.switch")
+@before("extensions.chat.change")
 def fixed(call: Call) -> None:
     if working and chat.meta:
         raise RuntimeError("Start or resume another ACP session to change chats")

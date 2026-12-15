@@ -45,7 +45,7 @@ It runs inside this very session, which `$A0LITE_SESSION` names, and prints what
 | `goal finish`, `goal fail`, `goal pause` | Rest the goal the user gave you: done and checked, impossible, or you need the user. `goal` shows it |
 | `reload` | Restart A0 Lite so that changed extensions, skills and prompts are loaded. This chat goes on: the call returns a note that it was reloaded, your shell sessions are reset, and you continue your turn |
 
-Refused while you are answering, as they would replace the conversation under your turn: `clear`, `resume <id>`, `compact`, `model <id>` and `provider <name>`. The user runs them between turns.
+Refused while you are answering, as they would replace the conversation under your turn: `clear`, `new`, `resume <id>`, `compact`, `model <id>` and `provider <name>`. The user runs them between turns.
 
 `exit` ends the session and your turn with it. Run it only when the user asked for it, and say first what will happen.
 
@@ -100,7 +100,7 @@ The paths are relative to the installation, the folder two levels above this fil
 - An extension is a Python file in `<config root>/extensions/`. Read `core/AGENTS.md` and the section "Any extension file" of `extensions/AGENTS.md` before you write one. A file of the same name as a bundled one replaces it.
 - A skill is `skills/<name>/SKILL.md` with `name` and `description` between `---` lines at its start. Put it in a config root or, to share across agents, in `~/.agents` or a trusted project's `.agents`. Closest wins, A0 Lite's own first at the same level.
 - A prompt is replaced by a file of the same name in `<config root>/prompts/`.
-- Launch a separate process with `--config='{"model":"..."}'` for temporary overrides. `--isolated` saves overrides and edits in the chat’s `config.json` and secrets in its `.env`. Resume restores them. `$A0LITE --isolated --config='{"model":"..."}' message "task"` waits for the child’s answer.
+- Launch a separate process with `--config='{"model":"..."}'` for temporary overrides. `--isolated` saves overrides and edits in the chat’s `config.json` and secrets in its `.env`. Resume restores them. `/new` and `/clear` copy them into a fresh chat. `$A0LITE --isolated --config='{"model":"..."}' message "task"` waits for the child’s answer.
 - Normally settings are in `<config root>/config.json`, secrets in the `.env` of the global root. Commands save to the user's own root, never into a project's `.a0lite`; edit that by hand when a setting is meant for everyone. A session reads the settings when it starts: a command changes them for the session it runs in at once, while a `config.json` edited by hand, or changed by another session, applies after `reload`.
 - A plugin is a folder `plugins/<author>/<repo>/` with extensions, skills and prompts that is turned on and off as one. `plugins` lists them, `plugins on|off <name>` toggles one, `plugins check <author/repo>` shows a plugin on GitHub with what it depends on and any warnings, `plugins install -y <author/repo>` installs it. A plugin is code of someone else that runs with the user's permissions: install one only when the user asked for it.
 - Changes take effect after `reload`.

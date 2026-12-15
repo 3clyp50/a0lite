@@ -73,12 +73,12 @@ atexit.register(shutdown, False)
 @extensible
 def reload(args: str) -> None:
     """Replace the process by a new one, started with these arguments: `chat.py` gives those that resume the chat."""
-    restart([args] if args else [])
+    restart([args] if args else [], resume=True)
 
 
 @extensible
-def restart(argv: list[str]) -> None:
-    """Restart with the given argument list."""
+def restart(argv: list[str], *, resume: bool = False) -> None:
+    """Restart with the given arguments, optionally in the current session."""
     shutdown(True)
     os.execve(sys.executable, [sys.executable, sys.argv[0], *argv], config.started)
 

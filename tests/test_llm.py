@@ -200,6 +200,38 @@ class LlmTest(unittest.TestCase):
         self.assertEqual(self.llm.providers()["far"].key, "$K")
         self.assertEqual(self.llm.providers()["openrouter"].key, "$OPENROUTER_API_KEY")  # a bundled preset
 
+    def test_opencode_headers_follow_the_session_on_resume(self):
+        from extensions import chat, session
+
+        providers = self.llm.providers()
+        send = self.enterContext(mock.patch("urllib.request.urlopen"))
+
+        def check(id):
+            for name in ("opencode", "opencode-go"):
+                self.llm.fetch(providers[name], "/chat/completions", {"model": "test"})
+                self.assertEqual(send.call_args.args[0].get_header("X-opencode-session"), id)
+
+        async def switch():
+            os.environ["A0LITE_SESSION"] = "parent"
+            await session.serve(None)
+            id = os.environ["A0LITE_SESSION"]
+            self.assertNotEqual(id, "parent")
+            self.assertTrue(session.running(id))
+            check(id)
+            chat.end()
+            self.assertFalse((paths.HOME / "chats").exists())
+            chat.write(chat.fresh("saved"), [], [])
+            chat.new("other")
+            await session.serve(None)
+            check("other")
+            chat.end()
+            with mock.patch.object(sys, "stdin", io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                await chat.resume("saved")
+            check("saved")
+            chat.end()
+
+        asyncio.run(switch())
+
     def test_plugin_defaults_survive_overrides_and_changes_to_a_copy(self):
         from plugins.a0lite.anthropic.extensions import anthropic
         from plugins.a0lite.codex.extensions import codex
@@ -427,6 +459,7 @@ for i in range(5):
         def ask(limit: int, broken: bool = False) -> tuple:
             """A conversation of an image, a reply and two more images, sent to a model that takes `limit` of them."""
             Picky.limit, Picky.broken, Picky.asked = limit, broken, 0
+            agent.messages.clear()
             chat.new()
             chat.save()
             for message in (shown, {"role": "assistant", "content": "ok"}, shown, shown):
@@ -494,8 +527,7 @@ for i in range(5):
         for message in said:
             agent.keep(message)
         id = chat.meta["id"]
-        chat.new()
-        self.assertEqual(agent.messages, [])
+        agent.messages.clear()
         chat.load(id)
         self.assertEqual(agent.messages, said)
 
@@ -621,7 +653,7 @@ for i in range(5):
     def test_cache_hits_are_counted_of_what_the_provider_had_seen_before(self):
         import extensions.statusline as statusline
         import extensions.cache as cache
-        import extensions.chat as chat
+        import extensions.agent as agent
         import extensions.compact as compact
         import extensions.input as box
 
@@ -644,7 +676,7 @@ for i in range(5):
             items.assert_called_once()
         self.assertNotIn("↺ 40%", "".join(box.above(box.Box())))
         self.assertRegex(box.above(box.Box())[0], r"^\S+m/\x1b\[39;2m\S+/work\x1b\[22m  \S+m⊞\x1b\[39;2m 0\x1b\[22m$")  # the status line: an item's mark stands out
-        chat.end()
+        agent.restart([])
         self.assertEqual(statusline.items()["cache"].text, "")
         self.assertNotIn("Prompt cache", "\n".join(compact.report()))
 
@@ -694,7 +726,7 @@ for i in range(5):
         llm.usage = {"prompt_tokens": 7}
         async def summary(*args):
             async def replace():
-                chat.new()
+                chat.change()
 
             with self.assertRaisesRegex(RuntimeError, "working on the conversation"):
                 await asyncio.create_task(replace())

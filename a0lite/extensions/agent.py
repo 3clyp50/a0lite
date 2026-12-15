@@ -257,7 +257,7 @@ async def ready(call: Call | None = None) -> None:
             await finished.wait()
 
 
-@before("extensions.chat.switch", order=-1)
+@before("extensions.chat.change", order=-1)
 @before("extensions.compact.compact")
 @before("core.kernel.message", order=-1)
 def idle(call: Call | None = None) -> None:
@@ -297,22 +297,15 @@ async def go_on(args: str = "") -> None:
     await kernel.answer("")
 
 
-@before("extensions.chat.switch")
+@after("extensions.chat.load")
 def read(call: Call) -> None:
-    if (path := call.args[0]) and (file := path / "messages.jsonl").is_file():
+    if call.exception:
+        return
+    id = call.args[0]
+    file = chat.folder(id) / "messages.jsonl"
+    if file.is_file():
         loaded = chat.lines(file)
         if any(not isinstance(message, dict) or not isinstance(message.get("role"), str) or "content" not in message for message in loaded):
-            raise ValueError(f"Invalid messages for chat {path.name}")
-        call._extras["agent.messages"] = loaded
-
-
-@after("extensions.chat.end")
-def forget(call: Call) -> None:
-    messages.clear()
-    attachments.clear()
-
-
-@after("extensions.chat.switch")
-def recall(call: Call) -> None:
-    if "agent.messages" in call._extras:
-        messages[:] = call._extras["agent.messages"]
+            raise ValueError(f"Invalid messages for chat {id}")
+        if not call.kwargs.get("check"):
+            messages[:] = loaded

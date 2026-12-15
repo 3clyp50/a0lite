@@ -97,7 +97,6 @@ def kept(call: Call) -> None:
     box.refresh()
 
 
-@after("extensions.chat.end")
 @after("extensions.agent.restart")
 def forget(call: Call) -> None:
     global counted

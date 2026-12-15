@@ -94,7 +94,8 @@ def auth(provider: Provider) -> dict[str, str]:
 @extensible
 def fetch(provider: Provider, path: str, body: dict | None = None):
     """Open a request to the provider, a POST when there is a body; blocks, so call it from a thread."""
-    headers = {"Content-Type": "application/json", "User-Agent": "a0lite", **auth(provider), **provider.headers}
+    headers = {"Content-Type": "application/json", "User-Agent": "a0lite", **auth(provider)}
+    headers.update({name: config.resolve(value) for name, value in provider.headers.items()})
     data = json.dumps(body).encode() if body else None
     try:
         return urllib.request.urlopen(urllib.request.Request(provider.url.rstrip("/") + path, data, headers), timeout=600)

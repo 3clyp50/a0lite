@@ -36,11 +36,6 @@ box.KEYS["\x16"] = "paste"  # Ctrl+V
 box.KEYS["\x1b[200~\x1b[201~"] = "paste"  # a terminal paste that carries no text
 
 
-@after("extensions.chat.end")
-def forget(call: Call) -> None:
-    pastes.clear()
-
-
 def mark(paste: str | Path) -> str:
     """Keep a paste and return the marker that stands for it, numbered from the second of its kind on:
     every further image, and every further text of the same size."""
