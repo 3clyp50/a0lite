@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import select
 import subprocess
 import sys
 import tempfile
@@ -29,15 +30,25 @@ class ChatTest(unittest.TestCase):
         import extensions.chat as chat
 
         self.chat = chat
+        self.env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(paths.HOME))
+        self.env.pop("A0LITE_SESSION", None)
 
     def launch(self, *args, text="", ok=True):
-        env = dict(os.environ, HOME=str(self.home), A0LITE_HOME=str(paths.HOME))
-        env.pop("A0LITE_SESSION", None)
-        result = subprocess.run([sys.executable, paths.ROOT / "__main__.py", *args], input=text, capture_output=True, text=True, env=env, timeout=10)
+        result = subprocess.run([sys.executable, paths.ROOT / "__main__.py", *args], input=text, capture_output=True, text=True, env=self.env, timeout=10)
         self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
         if ok:
             self.assertEqual(result.stderr, "")
         return result.stdout if ok else result.stderr
+
+    def test_piped_session_answers_while_waiting_for_a_line(self):
+        with subprocess.Popen([sys.executable, paths.ROOT / "__main__.py"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+            process.stdin.write(b"/sessions\n/cw")
+            process.stdin.flush()
+            self.assertTrue(select.select([process.stdout], [], [], 10)[0])
+            id = process.stdout.readline().decode().strip()
+            self.assertEqual(self.launch("--session=" + id, "cwd"), f"{self.home}\n")
+            output, _ = process.communicate(b"d\r\n/cwd", timeout=10)
+            self.assertEqual(output.decode().splitlines(), [str(self.home)] * 2)
 
     def test_launch_settings(self):
         file = paths.personal() / "config.json"

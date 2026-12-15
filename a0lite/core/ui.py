@@ -1,6 +1,9 @@
 """User interface: the only way text comes in and goes out. Core is plain stdin/stdout."""
 
+import asyncio
+import os
 import re
+import stat
 import sys
 
 from core.extensions import extensible
@@ -83,12 +86,39 @@ def clear() -> None:
     terminal.write("\x1b[2J\x1b[3J\x1b[H")
 
 
+async def readline() -> bytes:
+    """Keep the loop responsive without reading past a line: a restart inherits the rest."""
+    raw = sys.stdin.buffer.raw
+    fd = raw.fileno()
+    mode = os.fstat(fd).st_mode
+    if not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)):
+        return raw.readline()
+    loop, ready = asyncio.get_running_loop(), asyncio.Event()
+    line = bytearray()
+    blocking = os.get_blocking(fd)
+    while True:
+        os.set_blocking(fd, False)
+        try:
+            while (byte := raw.read(1)) is not None:
+                line.extend(byte)
+                if not byte or byte == b"\n":
+                    return bytes(line)
+        finally:
+            os.set_blocking(fd, blocking)
+
+        loop.add_reader(fd, ready.set)
+        try:
+            await ready.wait()
+            ready.clear()
+        finally:
+            loop.remove_reader(fd)
+
+
 @extensible
 async def read() -> str | None:
     """Next user input, None at end of input."""
     if sys.stdin is sys.__stdin__ and not sys.stdin.isatty():
-        # Do not read past this line: a restart must inherit the rest of the pipe.
-        line = sys.stdin.buffer.raw.readline().decode(sys.stdin.encoding, sys.stdin.errors)
+        line = (await readline()).decode(sys.stdin.encoding, sys.stdin.errors)
     else:
         line = sys.stdin.readline()
     return line.removesuffix("\n").removesuffix("\r") if line else None

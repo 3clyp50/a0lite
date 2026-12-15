@@ -348,7 +348,7 @@ async def run_first(call: Call) -> None:
     if first:
         task = start(kernel.attempt("/" + first.lstrip("/")))
         first = ""
-        if not box.on_terminal():  # the line reader blocks and may reach EOF
+        if not box.on_terminal():  # finish before piped input can reach EOF
             await task
 
 
