@@ -304,7 +304,7 @@ text = await run(Box(label="Chat name"))
 
 ### Sessions (`session.py`)
 
-- `claim` checks and binds `~/.a0lite/sessions/<id>.sock` under `config.locked()` before reading a saved chat, so simultaneous resumes have one owner. Validation only probes. `core.kernel.start` serves the claimed socket or opens a new one. Ordinary piped conversations get a fresh session id and socket without saving a chat. `chat.end` closes the listener and its connections and removes the socket. `running(id)` removes sockets left behind by a crash.
+- `claim` checks and binds `/tmp/a0lite-<effective uid>-<hash of resolved home>/<id>.sock` under `config.locked()` before reading a saved chat, so simultaneous resumes have one owner. Validation only probes. `core.kernel.start` serves the claimed socket or opens a new one. Ordinary piped conversations get a fresh session id and socket without saving a chat. `chat.end` closes the listener and its connections and removes the socket. `running(id)` removes sockets left behind by a crash.
 - A command that is sent is one of the same registry as `/name` and `a0lite name` (Zen 9) and runs inside the session's process. A handler for calls from outside is therefore a `@command`, and nothing else is needed to add one; a message type of its own is for what a command cannot do: an answer in pieces, or several.
 - `session.launch` parses `--session=<id>` and leading `--isolated` and `--config=<JSON object>` once at `core.extensions.configure`. `forward` uses that destination on `core.kernel.run`. `a0lite <command>` goes to a session when one is named, by `--session=<id>` or else by the variable `A0LITE_SESSION`, and runs in the calling process otherwise. Launch options bypass inherited `A0LITE_SESSION` and reject an explicit running target. A bare `a0lite` always starts a session. `--session=` with nothing behind it runs here in spite of the variable. A named session that does not answer is an error, exit code 1; the command is not run here instead.
 - A session puts its id into its own environment as `A0LITE_SESSION`, and `paths.COMMAND` as `A0LITE`, so everything it starts, such as the shell of the terminal tool, reaches it with `$A0LITE <command>`, also where `a0lite` is not on `PATH`. Skills call it that way and never name a socket.
@@ -317,7 +317,7 @@ text = await run(Box(label="Chat name"))
 - Commands from outside run on the session's event loop, between the steps of whatever else runs, so they need no locks; they can arrive in the middle of a turn. One that adds to the conversation must not do it then, between a tool call and its result.
 - A chat that a running session has open cannot be loaded by another (`extensions.chat.load` raises): the socket is the lock. A cleanup does not delete it either (`kept`, an `@after` of `chat.old`).
 - `sessions` lists the ids of the sessions that answer.
-- Sockets are for the user alone (folder `700`, socket `600`); who can connect can do what the user can. POSIX only. A caller needs the same home folder as the session, which a sandboxed tool may not have.
+- Sockets are for the user alone (folder `700`, socket `600`); who can connect can do what the user can. POSIX only. Reject symlinks, wrong ownership and non-private modes before use. Discovery, callbacks and protection against concurrent resumes require the same user, resolved home path and `/tmp`. Do not open the same chat across containers with separate `/tmp` directories.
 
 ### Provider and model (`model.py`)
 

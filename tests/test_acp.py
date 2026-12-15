@@ -136,6 +136,7 @@ class AcpTest(unittest.TestCase):
         one, two = (self.ask(agent, "session/new", cwd=str(self.home / folder), mcpServers=[])["result"] for folder in ("work", ""))
         self.assertEqual((one["configOptions"][0]["category"], one["configOptions"][0]["currentValue"]), ("model", "test/users"))
         one, two = one["sessionId"], two["sessionId"]
+        self.assertEqual(self.client("sessions").communicate()[0].split(), sorted([one, two]))
         changed = self.ask(agent, "session/set_config_option", sessionId=one, configId="model", value="test/org/other")
         self.assertEqual(changed["result"]["configOptions"][0]["currentValue"], "test/org/other")
         self.assertIn("<provider>/<model id>", self.ask(agent, "session/set_config_option", sessionId=one, configId="model", value="nobody/x")["error"]["message"])
@@ -159,7 +160,8 @@ class AcpTest(unittest.TestCase):
         self.assertIn("No session", self.ask(agent, "session/prompt", sessionId="nobody", prompt=[])["error"]["message"])
         self.assertEqual(json.loads(self.config.read_text()), self.settings)  # what the client set was the session's alone
         agent.stdin.close()
-        self.assertEqual((agent.wait(), list((self.home / ".a0lite/sessions").iterdir())), (0, []))  # the workers went with it
+        self.assertEqual(agent.wait(), 0)
+        self.assertEqual(self.client("sessions").communicate()[0].strip(), "No running sessions")  # the workers went with it
 
         agent = self.client()  # another one goes on with the chat
         self.assertEqual(self.ask(agent, "session/resume", sessionId=one, cwd=str(self.home / "work"), mcpServers=[])["result"]["sessionId"], one)

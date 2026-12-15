@@ -191,7 +191,7 @@ The version is `VERSION` in `a0lite/core/__init__.py`. Pushing a commit to `main
 
 `A0LITE_HOME` replaces `~/.a0lite` for this process and its children. Each instance has its own config, secrets, chats, trust, sessions and global plugins. Shared skills in `~/.agents/skills` follow `HOME` across instances.
 
-`~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, the sockets of running sessions in `sessions`, `trust.json`) and, in `config`, the user’s personal folder settings.
+`~/.a0lite` holds the installation (`app`, `python`, `bin`), what A0 Lite keeps (`chats`, `trust.json`) and, in `config`, the user’s personal folder settings. Session sockets live in a private directory under `/tmp` per user and instance, not on the home filesystem.
 
 ## Developing A0 Lite
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from core.extensions import extensible
 
 ROOT = Path(__file__).resolve().parent.parent  # the installation: the folder of core and the bundled extensions
-HOME = Path(os.environ.get("A0LITE_HOME") or Path.home() / ".a0lite").absolute()  # the installation, chats and sessions, and in `config` all config that is the user's own; A0LITE_HOME names another, for an instance of its own
+HOME = Path(os.environ.get("A0LITE_HOME") or Path.home() / ".a0lite").absolute()  # the installation and chats, and in `config` all config that is the user's own; A0LITE_HOME names another, for an instance of its own
 
 
 def launcher() -> str:

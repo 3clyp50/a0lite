@@ -1,6 +1,6 @@
 """Sessions: a running session takes messages from outside, such as commands from the shell of its own agent.
 
-Each session listens on `~/.a0lite/sessions/<chat id>.sock`. A connection carries JSON objects, one a line, in
+Each session listens on a private Unix socket under `/tmp`. A connection carries JSON objects, one a line, in
 both directions. `{"command": line}` runs the command inside the session and is answered with what it wrote:
 `a0lite --session=<id> <command>` and `A0LITE_SESSION=<id> a0lite <command>` send that. A message with a
 `type` is an extension's, see `receive`.
@@ -8,9 +8,11 @@ both directions. `{"command": line}` runs the command inside the session and is 
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import os
 import socket
+import stat
 from pathlib import Path
 from typing import Callable
 
@@ -22,7 +24,8 @@ from . import chat
 from . import input as box
 
 target = ""  # the session to which this process sends its command
-FOLDER = paths.HOME / "sessions"
+INSTANCE = hashlib.sha256(os.fsencode(paths.HOME.resolve())).hexdigest()[:16]
+FOLDER = Path(f"/tmp/a0lite-{os.geteuid()}-{INSTANCE}")
 LIMIT = 16 * 2**20  # bytes one message may have
 server: asyncio.Server | None = None  # what this session listens with
 listener: socket.socket | None = None  # claimed before reading a saved chat
@@ -36,28 +39,39 @@ def local() -> bool:
     return bool(box.boxes) and captured.get() is None
 
 
+def folder() -> Path:
+    """Only use a private directory owned by this user, never a symlink in shared /tmp."""
+    FOLDER.mkdir(mode=0o700, exist_ok=True)
+    info = FOLDER.lstat()
+    if info.st_uid != os.geteuid() or info.st_mode != (stat.S_IFDIR | 0o700):
+        raise PermissionError(f"Unsafe session directory: {FOLDER}")
+    return FOLDER
+
+
 def file(id: str) -> Path:
-    return FOLDER / f"{id}.sock"
+    if "/" in id:
+        raise ValueError("Invalid session id")
+    return folder() / f"{id}.sock"
 
 
 def running(id: str) -> bool:
     """Whether a session answers under this id. The socket of one that does not is removed."""
     with config.locked():
-        return probe(id)
+        return probe(file(id))
 
 
-def probe(id: str) -> bool:
+def probe(path: Path) -> bool:
     with socket.socket(socket.AF_UNIX) as client:
         client.setblocking(False)
         try:
-            client.connect(str(file(id)))
+            client.connect(str(path))
             return True
         except BlockingIOError:  # a full queue is still a live session
             return True
         except FileNotFoundError:
             return False
         except ConnectionRefusedError:
-            file(id).unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
             return False
 
 
@@ -183,14 +197,14 @@ def claim(id: str, *, check: bool = False) -> None:
     """Check and listen together: asyncio would otherwise replace another process's socket."""
     global listening, listener
     with config.locked():
-        if probe(id):
+        path = file(id)
+        if probe(path):
             raise RuntimeError(f"The chat {id} is open in another session")
         if check:
             return
-        FOLDER.mkdir(mode=0o700, exist_ok=True)
         listener = socket.socket(socket.AF_UNIX)
-        listener.bind(str(file(id)))
-        listening = file(id)
+        listener.bind(str(path))
+        listening = path
         listening.chmod(0o600)
         listener.listen()
 
@@ -235,5 +249,5 @@ async def serve(call: Call) -> None:
 
 @command("sessions", "List the running sessions")
 def sessions(args: str) -> None:
-    ids = [found.stem for found in sorted(FOLDER.glob("*.sock")) if running(found.stem)]
+    ids = [found.stem for found in sorted(folder().glob("*.sock")) if running(found.stem)]
     ui.write("\n".join(ids) or "No running sessions")

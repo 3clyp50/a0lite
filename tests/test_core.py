@@ -275,6 +275,7 @@ class HierarchyTest(unittest.TestCase):
         self.trust(self.cwd, self.home / "work")
         os.chdir(deep)
         extensions.load()
+        import extensions.chat as chat
         import extensions.context as context
         import extensions.skills as skills
         from core import kernel
@@ -284,6 +285,7 @@ class HierarchyTest(unittest.TestCase):
         self.assertTrue(sys.modules["plugins.acme.tools.extensions.ext"].LOADED)
         seen = []
         after("core.kernel.start", order=1)(lambda call: seen.extend(call._extras["seen"]))
+        self.addCleanup(chat.end)
         asyncio.run(kernel.start())
         self.assertEqual(seen, ["home", "work", "project"])  # at equal order the closer level runs later
         self.assertEqual((config.prompt("system"), config.prompt("compaction")), ("system of home", "compaction of project"))

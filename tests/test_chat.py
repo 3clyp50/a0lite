@@ -127,6 +127,24 @@ def probe(args):
         self.assertEqual(chat.events, events)
         self.assertEqual(chat.box.history, [str(n) for n in range(2, 12)])
 
+    def test_session_directory_is_private_and_local(self):
+        from extensions import session
+
+        path = session.file("shared")
+        self.assertEqual(path.parent.parent, Path("/tmp"))
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        with self.assertRaises(ValueError):
+            session.file("../other")
+        with mock.patch.object(session, "FOLDER", self.home / "unsafe"):
+            session.FOLDER.symlink_to(path.parent)
+            with self.assertRaises(PermissionError):
+                session.file("shared")
+            session.FOLDER.unlink()
+            session.FOLDER.mkdir()
+            session.FOLDER.chmod(0o755)
+            with self.assertRaises(PermissionError):
+                session.sessions("")
+
     def test_resume_claims_the_chat_before_reading_history(self):
         from extensions import session
 
