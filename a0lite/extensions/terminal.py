@@ -191,7 +191,7 @@ PARAMETERS = {
         "input": {"type": "string", "description": "Text typed into running program, Enter added; \"\\n\" is Enter alone"},
         "reset": {"type": "boolean", "description": "End session and all in it first"},
         "session": {"type": "integer", "description": "Session number, default 0; other number is other shell"},
-        "wait": {"type": "integer", "description": "Max seconds to wait for completion on this call. Default adaptive; 30s silence on new commands."},
+        "wait": {"type": "integer", "description": "Optional seconds to wait. Omit for adaptive timeout."},
         "background": {"type": "boolean", "description": "Run command in background, or move running session to background without command"},
     },
 }
