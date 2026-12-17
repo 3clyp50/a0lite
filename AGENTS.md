@@ -132,6 +132,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far, on GitHub and on PyPI |
+| `.github/workflows/auto-close.yml` | Comments on and closes newly opened issues and pull requests, not reopened ones. Never check out PR code. Review and reopening happen separately. |
 | `.github/FUNDING.yml` | The sponsor button on GitHub: the organization `agent0ai` |
 | `LICENSE` | MIT, as Agent Zero's |
 | `CONTRIBUTING.md` | No outside contributions: pull requests only for critical security vulnerabilities |
@@ -220,4 +221,4 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
 | [tests/AGENTS.md](tests/AGENTS.md) | Contract tests and benchmarks |
 
-Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `.github/assets/`, `.gitignore`.
+Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `.github/assets/`, `.gitignore`.
