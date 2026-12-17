@@ -135,7 +135,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `.github/workflows/auto-close.yml` | Comments on and closes newly opened issues and pull requests, not reopened ones. Never check out PR code. Review and reopening happen separately. |
 | `.github/FUNDING.yml` | The sponsor button on GitHub: the organization `agent0ai` |
 | `LICENSE` | MIT, as Agent Zero's |
-| `CONTRIBUTING.md` | No outside contributions: pull requests only for critical security vulnerabilities |
+| `CONTRIBUTING.md` | Community plugins via the independent Lite index linked from the README; pull requests only for critical security vulnerabilities |
 | `pyproject.toml`, `uv.lock` | The uv project and the package `a0lite` for PyPI, built with hatchling, which reads the version from `core/__init__.py`. Installed from there it brings the commands `a0lite` and `a0`; unlike the installer, pip gives it `a0` also where another tool had the name. Python 3.12 or newer |
 
 ### Config hierarchy

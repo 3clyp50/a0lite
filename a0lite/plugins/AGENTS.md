@@ -15,6 +15,7 @@ The contract every plugin follows, and the plugins bundled with A0 Lite. A plugi
 | --- | --- |
 | `name` | `author/repo`, the folder it is installed to. Without it the name comes from the source: lowercase, `_` for every other character, so `Jack/My-Lib` is `jack/my_lib` |
 | `title`, `description` | What `/plugins` shows |
+| `categories` | Index only: up to three distinct IDs from [the category list](https://www.agent-zero.ai/src/lib/liteCategories.json); ignored by Lite |
 | `version` | Numbers separated by dots, such as `1.2.0` |
 | `a0lite` | The A0 Lite versions it works with, as a requirement such as `>=0.3,<1` |
 | `dependencies` | Plugins it needs: `{"jack/library": ">=1.2,<2"}`, source to requirement. A source is `author/repo` on GitHub, or `kind:author/repo` |
@@ -31,6 +32,10 @@ subprocess.run(["uv", "pip", "install", "--python", sys.executable, "requests"],
 ```
 
 - An extension can also install what it misses when its import fails, the same way. The environment is made anew when A0 Lite is installed again, and that fallback brings the packages back.
+
+### Publishing
+
+- One plugin per public, unarchived GitHub repository. The [Lite index](https://www.agent-zero.ai/p/lite/plugins/) requires a root `plugin.json` (≤32 KiB) with nonempty `title` and `description`, and its generated badge in the root `README.md` (≤512 KiB) on the default branch. Remove the badge to delist. Use actual GitHub coordinates, not the normalized import name.
 
 ### On and off
 

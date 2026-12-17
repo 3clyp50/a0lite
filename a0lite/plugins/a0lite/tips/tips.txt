@@ -16,6 +16,7 @@ Name this chat with /title
 Choose what the status line shows with /statusline
 Give this folder a config of its own with /init
 Move the session to another folder with /cwd
+Browse or publish plugins at https://www.agent-zero.ai/p/lite/plugins/
 Turn plugins on and off with /plugins, tips among them
 See which config, plugins and skills apply here with /info
 Apply changed config and extensions with /reload

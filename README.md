@@ -57,6 +57,10 @@ On Windows, run the same commands inside WSL.
 
 Then run `a0` or `a0lite`.
 
+## Contributing with plugins
+
+[Explore community plugins or publish your own](https://www.agent-zero.ai/p/lite/plugins/).
+
 ## A0 Lite vs Pi
 
 | Metric | A0 Lite 0.10.0 | Pi 1.10.0 |
