@@ -90,7 +90,7 @@ The bundled extensions: what A0 Lite does beyond dispatching and cannot be turne
 - Ctrl+Z undoes and Ctrl+Y redoes. Ctrl+Shift+Z also redoes where the terminal reports it distinctly. `Box.edit` keeps up to 100 changes to text, cursor and selection per box, except secret fields. Consecutive typing groups by word. Each paste, completion, deletion or draft clear is one edit. A new edit drops redo. `Box.reset` discards edits on submission, including steering and queuing.
 - `history` holds the submitted inputs of the current chat. `chat.py` saves and restores it. Only the session's box fills `box.history`. Browsing gives each recalled entry fresh undo and redo stacks and restores the draft's stacks on return.
 - Character widths come from `unicodedata` (wide East Asian characters and most emoji two columns, combining marks none); unusual emoji sequences may be measured wrong.
-- POSIX terminals only (`termios`). Where the module cannot load, A0 Lite reports it and falls back to the plain line reader in `core.ui.read`.
+- `keyboard()` returns a release callback. It feeds `on_input(data)` UTF-8 bytes and calls `resizing()` on the event loop. The default imports `termios` and `tty` only when the first box opens.
 
 ### Dialogs (`input.py`)
 
@@ -270,7 +270,7 @@ text = await run(Box(label="Chat name"))
 - The result is a `Result`: well on exit code 0, badly on any other, when the shell exited or the command was refused, and going on when control went back early. When the turn is interrupted, Ctrl+C is typed into the shell for what runs there, and the output so far goes on with the `CancelledError`, as `tools.run` expects it.
 - `syntax` colors the text of the tool's steps (`@after` of `progress.tint`), split by `WORDS`: what is run in `blue`, at the start and behind `|`, `;`, `(` and `&&`, options in `purple`, quoted text in `green`, the rest `muted`.
 - Shells close on `extensions.chat.end` with SIGHUP, which bash passes on to what it started, then SIGKILL. The tool's description tells the model so, and to detach a service with `nohup`, which survives it.
-- POSIX only.
+- `create_shell()` supplies a new session. The default `Shell` imports `pty` and `termios` on creation. `run(command)` owns script execution, `send(text)` sends input.
 
 ### Compaction (`compact.py`)
 
@@ -318,6 +318,7 @@ text = await run(Box(label="Chat name"))
 - Commands from outside run on the session's event loop, between the steps of whatever else runs, so they need no locks; they can arrive in the middle of a turn. One that adds to the conversation must not do it then, between a tool call and its result.
 - A chat that a running session has open cannot be loaded by another (`extensions.chat.load` raises): the socket is the lock. A cleanup does not delete it either (`kept`, an `@after` of `chat.old`).
 - `sessions` lists the ids of the sessions that answer.
+- `folder()`, `probe(path)`, `bind(path)` and `connect(id)` provide the transport. Keep discovery private, probe and bind under the instance lock, return a listening stream socket and connect only as the same user. Commands and ACP share `connect`.
 - Sockets are for the user alone (folder `700`, socket `600`); who can connect can do what the user can. POSIX only. Reject symlinks, wrong ownership and non-private modes before use. Discovery, callbacks and protection against concurrent resumes require the same user, resolved home path and `/tmp`. Do not open the same chat across containers with separate `/tmp` directories.
 
 ### Provider and model (`model.py`)

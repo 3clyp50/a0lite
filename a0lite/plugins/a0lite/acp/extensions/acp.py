@@ -191,7 +191,7 @@ async def worker(id: str, cwd: str, out) -> asyncio.StreamWriter:
     try:
         if not (id := (await process.stdout.readline()).decode().strip()):
             raise RuntimeError("The session could not be started")  # why, it wrote itself
-        reader, writer = await asyncio.open_unix_connection(str(session.file(id)), limit=session.LIMIT)
+        reader, writer = await session.connect(id)
     except BaseException:
         process.stdin.close()
         await process.wait()

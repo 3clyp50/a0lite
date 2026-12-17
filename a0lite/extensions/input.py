@@ -13,8 +13,6 @@ import os
 import re
 import signal
 import sys
-import termios
-import tty
 import unicodedata
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -32,7 +30,7 @@ live: list[str] = []  # rows that may still change, drawn above the box until th
 stale = 0  # rows on screen, from the cursor down, that hold an old drawing: `draw` writes over them and clears the rest
 typed: ContextVar[str] = ContextVar("typed", default="")  # the command the box took, until it is echoed: kept by task, so only what it writes itself echoes it
 spaced = True  # whether the output ends with an empty line, so the next thing needs none before it
-saved = None  # the terminal settings to return to, while the keyboard is taken
+restore: Callable[[], None] | None = None  # give the keyboard back at exit
 window: os.terminal_size | None = None  # last settled size while the keyboard is taken
 settling: asyncio.TimerHandle | None = None  # the wait for a window that changes size to rest
 pending, decode = "", codecs.getincrementaldecoder("utf-8")("ignore").decode  # keyboard input not yet complete
@@ -559,10 +557,9 @@ class Screen:
         return getattr(ui.terminal, name)
 
 
-def on_input() -> None:
+def on_input(data: bytes) -> None:
     """Keys go to the box on top. Without one that takes them, Ctrl+C interrupts what is running."""
     global pending
-    data = os.read(sys.stdin.fileno(), 65536)
     pending += decode(data)
     if "\x1b[200~" in pending and "\x1b[201~" not in pending:
         return  # a paste still arriving
@@ -586,18 +583,29 @@ def on_input() -> None:
         signal.raise_signal(signal.SIGINT)
 
 
+@extensible
+def keyboard() -> Callable[[], None]:
+    """Feed keys to on_input and size changes to resizing. Return how to release the keyboard."""
+    import termios
+    import tty
+
+    fd, loop = sys.stdin.fileno(), asyncio.get_running_loop()
+    saved = termios.tcgetattr(fd)
+    mode = saved.copy()
+    tty.cfmakeraw(mode)
+    mode[1] |= termios.OPOST  # output keeps turning line breaks into new lines
+    loop.add_reader(fd, lambda: on_input(os.read(fd, 65536)))
+    loop.add_signal_handler(signal.SIGWINCH, resizing)
+    termios.tcsetattr(fd, termios.TCSANOW, mode)
+    return lambda: termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
 def open_box(box: Box) -> None:
     """Put a box on top of the others. The first one takes the keyboard, until `close` at exit."""
-    global saved, window
-    if saved is None:
+    global restore, window
+    if restore is None:
         window = os.get_terminal_size()
-        keyboard, loop = sys.stdin.fileno(), asyncio.get_running_loop()
-        saved = tty.setraw(keyboard, termios.TCSANOW)
-        mode = termios.tcgetattr(keyboard)
-        mode[1] |= termios.OPOST  # output keeps turning line breaks into new lines
-        termios.tcsetattr(keyboard, termios.TCSANOW, mode)
-        loop.add_reader(keyboard, on_input)
-        loop.add_signal_handler(signal.SIGWINCH, resizing)
+        restore = keyboard()
         ui.terminal.reconfigure(line_buffering=False)  # an update reaches the screen whole, on flush, or the box flashes
         ui.terminal.write(ENTER)
     hide()
@@ -614,13 +622,13 @@ def close_box(box: Box) -> None:
 @before("extensions.commands.shutdown")
 def close(call: Call | None = None) -> None:
     """Give the terminal back as it was."""
-    global saved
-    if saved is not None:
+    global restore
+    if restore is not None:
         hide(clear=True)
         ui.terminal.write(LEAVE)
         ui.terminal.reconfigure(line_buffering=True)
-        termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, saved)
-        saved = None
+        restore()
+        restore = None
 
 
 @extensible

@@ -40,6 +40,26 @@ class ChatTest(unittest.TestCase):
             self.assertEqual(result.stderr, "")
         return result.stdout if ok else result.stderr
 
+    def test_plugins_load_before_posix_backends(self):
+        self.env["PYTHONPATH"] = str(self.home)
+        (self.home / "sitecustomize.py").write_text("""import asyncio, os, sys
+for name in ("fcntl", "pty", "termios", "tty"):
+    sys.modules[name] = None
+del os.geteuid
+""")
+        self.assertIn("a0lite/tips", self.launch("plugins", "list"))
+        plugin = paths.personal() / "plugins/demo/portable/extensions"
+        plugin.mkdir(parents=True)
+        (plugin / "lock.py").write_text("""from contextlib import nullcontext
+from core.extensions import before
+
+@before("core.config.locked")
+def lock(call):
+    call.result = nullcontext()
+""")
+        self.launch("plugins", "off", "a0lite/tips")
+        self.assertFalse(config.read(paths.personal() / "config.json")["plugins"]["a0lite/tips"])
+
     def test_piped_session_answers_while_waiting_for_a_line(self):
         with subprocess.Popen([sys.executable, paths.ROOT / "__main__.py"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
             process.stdin.write(b"/sessions\n/cw")
@@ -146,13 +166,14 @@ def probe(args):
         self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
         with self.assertRaises(ValueError):
             session.file("../other")
-        with mock.patch.object(session, "FOLDER", self.home / "unsafe"):
-            session.FOLDER.symlink_to(path.parent)
+        unsafe = self.home / "unsafe"
+        with mock.patch.object(session, "Path", return_value=unsafe):
+            unsafe.symlink_to(path.parent)
             with self.assertRaises(PermissionError):
                 session.file("shared")
-            session.FOLDER.unlink()
-            session.FOLDER.mkdir()
-            session.FOLDER.chmod(0o755)
+            unsafe.unlink()
+            unsafe.mkdir()
+            unsafe.chmod(0o755)
             with self.assertRaises(PermissionError):
                 session.sessions("")
 

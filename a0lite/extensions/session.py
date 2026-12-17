@@ -25,7 +25,6 @@ from . import input as box
 
 target = ""  # the session to which this process sends its command
 INSTANCE = hashlib.sha256(os.fsencode(paths.HOME.resolve())).hexdigest()[:16]
-FOLDER = Path(f"/tmp/a0lite-{os.geteuid()}-{INSTANCE}")
 LIMIT = 16 * 2**20  # bytes one message may have
 server: asyncio.Server | None = None  # what this session listens with
 listener: socket.socket | None = None  # claimed before reading a saved chat
@@ -39,13 +38,15 @@ def local() -> bool:
     return bool(box.boxes) and captured.get() is None
 
 
+@extensible
 def folder() -> Path:
     """Only use a private directory owned by this user, never a symlink in shared /tmp."""
-    FOLDER.mkdir(mode=0o700, exist_ok=True)
-    info = FOLDER.lstat()
+    path = Path(f"/tmp/a0lite-{os.geteuid()}-{INSTANCE}")
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
     if info.st_uid != os.geteuid() or info.st_mode != (stat.S_IFDIR | 0o700):
-        raise PermissionError(f"Unsafe session directory: {FOLDER}")
-    return FOLDER
+        raise PermissionError(f"Unsafe session directory: {path}")
+    return path
 
 
 def file(id: str) -> Path:
@@ -60,7 +61,9 @@ def running(id: str) -> bool:
         return probe(file(id))
 
 
+@extensible
 def probe(path: Path) -> bool:
+    """Whether the session answers. Remove a stale endpoint."""
     with socket.socket(socket.AF_UNIX) as client:
         client.setblocking(False)
         try:
@@ -115,10 +118,16 @@ async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
         writer.close()
 
 
+@extensible
+async def connect(id: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open a connection to a running session."""
+    return await asyncio.open_unix_connection(str(file(id)), limit=LIMIT)
+
+
 async def send(id: str, line: str) -> int:
     """Run a command line in the session with this id and print what it wrote; its exit code."""
     try:
-        reader, writer = await asyncio.open_unix_connection(str(file(id)), limit=LIMIT)
+        reader, writer = await connect(id)
     except OSError:
         ui.write(f"No running session {id}", error=True)
         return 1
@@ -193,6 +202,16 @@ def own(call: Call) -> None:
     captured.set(None)  # an answer or a session start asked for from outside is the session's from here on, and is shown there
 
 
+@extensible
+def bind(path: Path) -> socket.socket:
+    """Reserve a private session endpoint under the instance lock."""
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(str(path))
+    path.chmod(0o600)
+    sock.listen()
+    return sock
+
+
 def claim(id: str, *, check: bool = False) -> None:
     """Check and listen together: asyncio would otherwise replace another process's socket."""
     global listening, listener
@@ -202,11 +221,8 @@ def claim(id: str, *, check: bool = False) -> None:
             raise RuntimeError(f"The chat {id} is open in another session")
         if check:
             return
-        listener = socket.socket(socket.AF_UNIX)
-        listener.bind(str(path))
+        listener = bind(path)
         listening = path
-        listening.chmod(0o600)
-        listener.listen()
 
 
 @before("extensions.chat.load")
@@ -242,7 +258,7 @@ async def serve(call: Call) -> None:
     id = chat.meta.get("id") or chat.identifier()
     if not listener:
         claim(id)
-    server = await asyncio.start_unix_server(answer, sock=listener, limit=LIMIT)
+    server = await asyncio.start_server(answer, sock=listener, limit=LIMIT)
     os.environ["A0LITE_SESSION"] = id
     os.environ["A0LITE"] = paths.COMMAND  # how a shell reaches a0lite, also where it is not on PATH
 

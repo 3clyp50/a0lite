@@ -577,32 +577,27 @@ for i in range(5):
         png = b"\x89PNG"
         start, end = b"\x1b[200~", b"\x1b[201~"
 
-        def receive(data):
-            with mock.patch.object(box.os, "read", return_value=data):
-                box.on_input()
-
         with (
             mock.patch.object(box, "boxes", [field]),
             mock.patch.object(box, "draw"),
-            mock.patch.object(box.sys, "stdin", mock.Mock()),
             mock.patch.object(paste, "clipboard_image", side_effect=[png, png, None]) as clipboard,
         ):
-            receive(start + b"hello" + end)
+            box.on_input(start + b"hello" + end)
             self.assertEqual(field.text, "hello")
-            receive(start)
+            box.on_input(start)
             clipboard.assert_not_called()
-            receive(end)
+            box.on_input(end)
             self.assertEqual(field.text, "hello[Image]")
-            receive(b"\x16")
+            box.on_input(b"\x16")
             self.assertEqual(field.text, "hello[Image][Image #2]")
-            receive(start + end)
+            box.on_input(start + end)
             self.assertEqual(field.text, "hello[Image][Image #2]")
             self.assertEqual(clipboard.call_count, 3)
 
             clipboard.reset_mock()
             dialog = box.Box(label="Name")
             box.boxes.append(dialog)
-            receive(start + end)
+            box.on_input(start + end)
             self.assertEqual(dialog.text, "")
             clipboard.assert_not_called()
 

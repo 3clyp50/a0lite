@@ -4,7 +4,6 @@ A process keeps its settings. An optional local layer receives both settings and
 """
 
 import copy
-import fcntl
 import json
 import os
 import tempfile
@@ -47,9 +46,12 @@ def variable(line: str) -> tuple[str, str]:
     return (name.strip(), value.strip().strip("\"'")) if equals and not name.startswith("#") else ("", "")
 
 
+@extensible
 @contextmanager
 def locked():
     """Serialize shared edits on the stable home directory while individual files are replaced."""
+    import fcntl
+
     paths.HOME.mkdir(parents=True, exist_ok=True)
     directory = os.open(paths.HOME, os.O_RDONLY)
     try:

@@ -9,13 +9,11 @@ import asyncio
 import codecs
 import contextlib
 import os
-import pty
 import re
 import secrets
 import shlex
 import signal
 import tempfile
-import termios
 import time
 from pathlib import Path
 
@@ -58,6 +56,9 @@ class Shell:
     """A bash in a pseudo-terminal. It is busy from a command until its prompt comes back."""
 
     def __init__(self) -> None:
+        import pty
+        import termios
+
         marker = f"[a0:{secrets.token_hex(4)}:"
         self.prompt = re.compile(re.escape(marker) + r"(\d+)\]$")
         with tempfile.NamedTemporaryFile(prefix="a0lite-", suffix=".sh", delete=False) as script:
@@ -94,6 +95,10 @@ class Shell:
         self.raw += self.decode(data)
         if not data:  # the shell and all that it started are gone
             self.loop.remove_reader(self.master)
+
+    def run(self, command: str) -> None:
+        self.script.write_text(command + "\n", encoding="utf-8")
+        self.send(f". {shlex.quote(str(self.script))}\n")  # typed as one short line, whatever the command holds
 
     def send(self, text: str) -> None:
         os.write(self.master, text.encode())
@@ -135,6 +140,12 @@ class Shell:
         self.loop.remove_reader(self.master)
         os.close(self.master)
         self.script.unlink(missing_ok=True)
+
+
+@extensible
+def create_shell() -> Shell:
+    """Open a persistent shell for a new terminal session."""
+    return Shell()
 
 
 async def follow(shell: Shell, mode: str) -> Result:
@@ -224,7 +235,7 @@ async def terminal(command: str = "", input: str = "", reset: bool = False, sess
         shell.close()
         shell = None
     if not shell:
-        shell = shells[session] = Shell()
+        shell = shells[session] = create_shell()
     async with shell.turn:
         return await call(shell, command, input, reset, background)
 
@@ -240,8 +251,7 @@ async def call(shell: Shell, command: str, input: str, reset: bool, background: 
     if command and shell.busy:
         return Result("[A command is still running in this session: answer it with `input` alone, wait for it by calling without arguments, or reset.]", False)
     if command:
-        shell.script.write_text(command + "\n", encoding="utf-8")
-        shell.send(f". {shlex.quote(str(shell.script))}\n")  # typed as one short line, whatever the command holds
+        shell.run(command)
     elif input:
         shell.send(input.removesuffix("\\n").removesuffix("\n") + "\n")  # "\n" is Enter alone, also when a model writes the two characters
     elif not shell.busy and not (shell.text + shell.pending).strip():  # output of a command that ended between calls is still handed over

@@ -52,7 +52,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 - `set_env(name, value)` sets the variable in this process and writes it to the `.env` of the local layer or, by default, the global root, replacing an earlier line for it; the file gets mode `600`.
 - `resolve(value)`: a config value starting with `$` names an environment variable, anything else is taken as written. Secrets are stored in `.env` and referred to from `config.json`; code that needs one calls `resolve`.
 - `prompt(name)` is the text of `prompts/<name>.md` of the closest config root that has it, the installation's by default, and else of the plugin that brings it. Every prompt that is sent is read through it.
-- Hold `locked()` from reading the latest `config.json`, `.env` or `trust.json` through replacing it. Writers share an exclusive `flock` on the instance home directory.
+- Hold `locked()` from reading the latest `config.json`, `.env` or `trust.json` through replacing it. The default imports `fcntl` on use and takes an exclusive `flock` on the instance home directory. A plugin can return another cross-process lock context manager before the first write.
 - `write(file, text)` replaces a whole file atomically using a unique temporary file beside it. It keeps existing permissions and creates new files private. Chat logs append except when replaced whole.
 
 ### Plugins (`plugins.py`)
@@ -94,7 +94,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 ## Work Guidance
 
 - Adding a feature here is the last resort. Add the smallest `@extensible` function that makes the feature possible and implement the feature in `extensions/`.
-- A function that is a crossroad is `@extensible` (Zen 4). Not so where extensions cannot be loaded yet when it runs (`main`, `load`, `package`, `roots`, `projects`, `personal`, `paths.trust`, `launcher`, `plugins.found`, `plugins.enabled`), where it only registers (`before`, `after`, `wrap`, `command`), or for a helper of its module (`config.merge`, `config.closest`, `config.variable`, `config.locked`, `config.read`, `config.update`).
+- A function that is a crossroad is `@extensible` (Zen 4). Not so where extensions cannot be loaded yet when it runs (`main`, `load`, `package`, `roots`, `projects`, `personal`, `paths.trust`, `launcher`, `plugins.found`, `plugins.enabled`), where it only registers (`before`, `after`, `wrap`, `command`), or for a helper of its module (`config.merge`, `config.closest`, `config.variable`, `config.read`, `config.update`).
 - Core imports the standard library and `core` only. No third-party imports, no imports from `extensions` or `plugins`, and no hook on a target outside `core`. The modules build on each other in this order: `extensions.py`, `paths.py`, `config.py`, `plugins.py`. Where one needs a later one, it imports it inside the function: `extensions.load` (`paths`, `plugins`), `paths.set_trust` (`config`), `config.prompt` (`plugins`).
 - Each function has a one-line docstring that states its contract; it is the documentation extension authors read.
 - Every dataclass has `_extras: dict[str, Any] = field(default_factory=dict)` as its last field (Zen 12). Core never reads or writes it; it belongs to extensions.
