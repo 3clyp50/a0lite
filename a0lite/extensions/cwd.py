@@ -12,7 +12,7 @@ from . import agent, commands, header
 from .statusline import Item
 
 
-@after("extensions.agent.sections", order=-1)  # ahead of what depends on it
+@after("extensions.agent.sections", order=1)
 def prompt(call: Call) -> None:
     call.result["cwd"] = config.prompt("cwd").replace("{cwd}", str(Path.cwd()))
 

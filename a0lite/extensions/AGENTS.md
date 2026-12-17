@@ -150,7 +150,7 @@ text = await run(Box(label="Chat name"))
 
 ### Working directory (`cwd.py`)
 
-- The `cwd` section of the system prompt is `config.prompt("cwd")`, its `{cwd}` replaced by the working directory, ahead of the other sections.
+- The `cwd` section of the system prompt is `config.prompt("cwd")`, its `{cwd}` replaced by the working directory. It follows default-order sections so chats in different directories can reuse a cached prompt prefix.
 - `/cwd` echoes the command above the absolute working directory, like `/context`. Outside the interactive session, it prints only the path. `cwd <path>` moves the session there: it changes the directory of the process and reloads (`commands.reload`), because config roots, extensions, skills and the shells of the terminal tool all belong to the directory. The chat goes on, and `agent.renew` tells the model what changed with the next message. A path that is no directory raises and nothing changes.
 
 ### Header (`header.py`)
@@ -286,7 +286,7 @@ text = await run(Box(label="Chat name"))
 
 ### Prompt cache (`cache.py`)
 
-- It counts, over all requests since the conversation began, the share of the tokens the provider had already seen that it took from its prompt cache: `known` and `cached`, and `last`, the same two of the last request that was counted. Nothing is counted until a second request, or for a provider that does not report its cache.
+- It counts, over all requests since the conversation began, the share of the tokens the provider had already seen that it took from its prompt cache: `known` and `cached`, and `last`, the same two of the last request that was counted. Nothing is counted until a second request, or for a provider that does not report its cache. Do not hardcode provider cache minimums; they can change.
 - `count` runs behind every `llm.complete`. A request is measured against `seen`, the prompt tokens of the request before it: only what a provider was sent can be cached, so the reply it wrote and what is new in a request are no miss, and the first request counts nothing. The cached tokens are `usage.prompt_tokens_details.cached_tokens`, or `usage.prompt_cache_hit_tokens`.
 - `/context` gets two lines more (`@after` of `compact.report`), under an empty one and `Prompt cache hits, of the tokens the provider had seen before:`: `Last request` and `Conversation`, each as the share, the tokens from the cache and the tokens seen before, `97% 41K of 42K`. Nothing is added while nothing is counted.
 - The count starts again with a new or loaded chat and with a compaction (`agent.restart`), where the conversation and its cache begin anew. It is not kept on disk. A change of model is not a reset: what the new model has not cached shows as the miss it is.

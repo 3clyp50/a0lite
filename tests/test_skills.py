@@ -98,7 +98,7 @@ class SkillsTest(unittest.TestCase):
         self.assertTrue(prompt.startswith(config.prompt("system")))
         self.assertLess(prompt.index("<context>"), prompt.index("\n/s/pdf/SKILL.md | PDF | Read PDFs\n</skills>"))
         self.assertTrue(context.text().endswith(f'<file path="{mine}">\nmine\n</file>'))
-        self.assertIn(f"\n\n<cwd>\nWorking directory, your shell starts here: {self.cwd}\n</cwd>", prompt)
+        self.assertTrue(prompt.endswith(f"\n\n<cwd>\nWorking directory, your shell starts here: {self.cwd}\n</cwd>"))
         import extensions.chat as chat
 
         chat.new()  # a chat notes what its system prompt holds, and is told what is no longer so
@@ -113,8 +113,8 @@ class SkillsTest(unittest.TestCase):
         os.chdir(self.cwd.parent)
         agent.renew()
         changed = [part["text"] for part in agent.attachments]
-        self.assertTrue(changed[0].startswith(agent.CHANGED.format(name="cwd") + f"\n\n<cwd>\nWorking directory"))
-        self.assertTrue(changed[1].startswith(agent.CHANGED.format(name="context")) and "project" not in changed[1])
+        self.assertTrue(changed[0].startswith(agent.CHANGED.format(name="context")) and "project" not in changed[0])
+        self.assertTrue(changed[1].startswith(agent.CHANGED.format(name="cwd") + "\n\n<cwd>\nWorking directory"))
         agent.renew()
         self.assertEqual(len(agent.attachments), 2)  # told once
         with mock.patch.object(context, "text", return_value=""):
