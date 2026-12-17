@@ -211,6 +211,88 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await run(command="sleep 0.3; echo done", wait=1)).text, "done")
             self.assertIn("No output for 0.1s", (await run(command="sleep 1")).text)
 
+    async def test_wait_holds_the_same_turn_after_all_tools(self):
+        from core import kernel
+        from extensions import chat, llm, steer, wait
+
+        chat.new()
+        self.addCleanup(chat.end)
+        paused = asyncio.Event()
+        extensions.after("extensions.agent.state")(lambda call: paused.set() if call.args[0] == "Paused" else None)
+
+        @self.tools.tool("hold", "Hold", {})
+        async def hold():
+            wait.wait("10")
+            return "scheduled"
+
+        calls = [
+            {"id": "1", "function": {"name": "hold", "arguments": "{}"}},
+            {"id": "2", "function": {"name": "terminal", "arguments": '{"command":"echo done"}'}},
+        ]
+        replies = [{"role": "assistant", "content": "", "tool_calls": calls}, {"role": "assistant", "content": "finished"}]
+        with mock.patch.object(llm, "complete", side_effect=replies) as model:
+            task = asyncio.create_task(kernel.answer("go", strict=True))
+            await asyncio.wait_for(paused.wait(), 2)
+            self.assertEqual([m["content"] for m in self.agent.messages[-2:]], ["scheduled", "done"])
+            self.assertEqual(model.await_count, 1)
+            first = wait.timer
+            self.assertIsNotNone(first)
+            wait.wait("0.001")  # replace the timer without releasing the pause
+            turn = await asyncio.wait_for(task, 2)
+            await turn
+            self.assertTrue(first.cancelled())
+            self.assertEqual((model.await_count, wait.timer, steer.paused), (2, None, None))
+            self.assertEqual([m["role"] for m in self.agent.messages], ["system", "user", "assistant", "tool", "tool", "assistant"])
+
+    async def test_timed_pause_wakes_on_steering_but_not_queued_messages(self):
+        from core import kernel
+        from extensions import chat, steer, wait
+
+        chat.new()
+        self.addCleanup(chat.end)
+        with mock.patch.object(kernel, "busy", return_value=True), mock.patch.object(steer.box, "echo"):
+            for resume in ("enter", "message", "continue", "cancel"):
+                wait.wait("10")
+                joining = asyncio.create_task(self.agent.more(True))
+                await asyncio.sleep(0)
+                timer = wait.timer
+                steer.message("--queue later")
+                self.assertFalse(joining.done())
+                if resume == "enter":
+                    steer.box.press(steer.box.Box("hello"), "enter")
+                elif resume == "message":
+                    steer.message("hello")
+                elif resume == "continue":
+                    await self.agent.go_on()
+                else:
+                    wait.wait("0")
+                joined = await asyncio.wait_for(joining, 1)
+                self.assertEqual("hello" in "".join(joined), resume in ("enter", "message"))
+                self.assertTrue(timer.cancelled())
+                self.assertEqual((wait.timer, steer.paused, steer.queued.pop()), (None, None, steer.OUTSIDE + "later"))
+
+    async def test_stop_cancels_the_timed_pause(self):
+        from core import kernel
+        from extensions import chat, steer, wait
+
+        chat.new()
+        self.addCleanup(chat.end)
+        paused = asyncio.Event()
+
+        async def work(job):
+            wait.wait("10")
+            paused.set()
+            await self.agent.more(True)
+
+        with mock.patch.object(self.agent, "work", work):
+            task = asyncio.create_task(kernel.answer("go", strict=True))
+            await asyncio.wait_for(paused.wait(), 1)
+            timer = wait.timer
+            steer.stop()
+            turn = await task
+            self.assertTrue(turn.cancelled() and timer.cancelled())
+            self.assertEqual((wait.timer, wait.held, steer.paused), (None, 0, None))
+
     async def test_timer_and_background_output_wait_for_standalone_compaction(self):
         from extensions import background, chat, compact, llm, wait
 

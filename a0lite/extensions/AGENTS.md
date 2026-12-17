@@ -19,7 +19,7 @@ The bundled extensions: what A0 Lite does beyond dispatching and cannot be turne
 | `session.py` | The socket of a running session: messages sent to it from outside, commands first of all, `/sessions` |
 | `cwd.py` | The working directory: in the system prompt, and `/cwd` to move the session |
 | `today.py` | Today's date in the system prompt |
-| `wait.py` | `/wait`: the next turn starts by itself in a number of minutes |
+| `wait.py` | `/wait`: a timed pause after the tools, or a scheduled turn when idle |
 | `tools.py` | Tools the model can call: `Tool`, `Result`, `list_tools`, `tool`, `schemas`, `title`, `flat`, `shorten`, `invoke`, `run`, and the steps their calls are: `Step`, `group`, `start`, `finish` |
 | `tooltext.py` | Tool calls written as text, for models without function calling |
 | `markdown.py` | A reply of the model as rows for the terminal |
@@ -255,7 +255,7 @@ text = await run(Box(label="Chat name"))
 
 - The tool's description is `prompts/terminal.md`, read when the extension is loaded; the descriptions of its parameters are in `PARAMETERS`.
 - The tool `terminal(command, input, reset, session, background, wait)`: `command` runs a command or script, `input` types a line into what is running (Enter is added; `"\n"` is Enter alone; while a command runs, `input` wins over a `command` in the same call), neither waits for more output, `reset` ends the session first. `session` numbers separate shells, 0 when left out.
-- `wait` is an optional integer in seconds, clamped to at least 1. On a command, input or follow-up it replaces the silence and total limits for that call only. Completion and questions still return early. Background calls keep their short grace period. `/wait` separately schedules a new turn in minutes.
+- `wait` is an optional integer in seconds, clamped to at least 1. On a command, input or follow-up it replaces the silence and total limits for that call only. Completion and questions still return early. Background calls keep their short grace period. `/wait` separately pauses the agent in minutes.
 - Before shell lookup, `session` must parse as an integer from its text. Only `true` or the string `"true"` (case-insensitive) enables `reset` or `background`.
 - With no command or input, `tools.title` shows `Waiting for session N`, `Background session N` or `Reset session N`.
 - All three timeout notes tell the agent to reuse the same session and omit `command`. The call waits by default, `background=true` moves the running command to the background with a completion notification, and `reset=true` ends the session.
@@ -294,11 +294,11 @@ text = await run(Box(label="Chat name"))
 ### Steering (`steer.py`)
 
 - While a message is being answered, a message entered with Enter goes to `waiting` and one entered with Tab to `queued`; commands are not touched, and Tab over a command menu still completes. Both go to the box's `history`. A message is in one place only: a list or the box.
-- `waiting` joins the turn without interrupting it: `join` extends `extensions.agent.more` and adds the messages to its result, each inside `config.prompt("steer")` in place of `{message}`: the note there tells the model that the message came while it was working and that the work goes on afterwards, so a question asked on the way does not end the task. It echoes them as inputs at that point, as typed, so the scrollback has them where the model got them. `agent.py` does not know of this file: without it a turn simply has no such messages.
+- `add(*texts)` puts steering messages into `waiting`. They join the turn without interrupting it: `join` extends `extensions.agent.more` and adds the messages to its result, each inside `config.prompt("steer")` in place of `{message}`: the note there tells the model that the message came while it was working and that the work goes on afterwards, so a question asked on the way does not end the task. It echoes them as inputs at that point, as typed, so the scrollback has them where the model got them. `agent.py` does not know of this file: without it a turn simply has no such messages.
 - `queued` is sent when the turn is done, the first one, as a turn of its own (`follow`); the rest follow turn by turn. A message still in `waiting` then, having come too late to join, goes first. Nothing is sent behind a turn that was interrupted or failed: the lists stay, for the keys.
 - Keys, on the session's box: F2 sends all of `waiting` at once as one message (`send`: the answer under way is interrupted first), F4 moves `queued` to the end of `waiting`, F3 and F5 take `waiting` or `queued` out of its list into the box, ahead of a draft that is there, messages set apart by an empty line, to be edited and entered again. The key names `f2` to `f7` are added to `input.KEYS`; all keys here are handlers registered with `input.on`.
 - Both lists are `notes` of the box, each under its heading (`LISTS`) and one row a message, which the box cuts, linked to the heading as a tip is to its line: `├` leads a message, `└` the last, in the column a tip's stands in, so the rows count the messages. During an answer the `hints` are `⇥ Queue` ahead of the others over a text, else `F6 Pause` (`F6 Resume` once asked for) and `F7 Stop` ahead of the others.
-- F6 pauses the answer: `paused` is an event the turn waits for in `join`, so once the running tools have their results and only where the turn has more to do or messages wait; the line of the response says `‖ Paused` then, and a note above the box says that a pause is asked for, as long as the answer is being made. F6 again lets it go on. A pause is of one turn. F7 interrupts the answer at once (`kernel.turn` cancelled), and so does Ctrl+C on the session's empty box.
+- F6 pauses the answer: `paused` is an event the turn waits for in `hold` before `agent.more`, after all tool results but before any compaction and only where the turn has more to do or messages wait; the line of the response says `‖ Paused` then, and a note above the box says that a pause is asked for, as long as the answer is being made. F6 again lets it go on. A pause is of one turn. F7 interrupts the answer at once (`kernel.turn` cancelled), and so does Ctrl+C on the session's empty box.
 - The keys have their commands (Zen 9), so the agent and other programs can steer too: `pause` is F6 without letting a paused answer go on, which `continue` does; `stop` is F7. Without an answer being made both raise.
 - During an answer Escape interrupts nothing: it opens a dialog with Stop, Pause and Continue. Once a pause is asked for, the dialog has Stop and Continue, and Continue lets the answer go on.
 - A new or loaded chat empties both lists.
@@ -339,9 +339,10 @@ text = await run(Box(label="Chat name"))
 
 ### Wait (`wait.py`)
 
-- `wait <minutes>` starts a timer in a session. On expiry it awaits `agent.ready()`, writes `Waited <minutes> minutes` and starts a turn with that message. Until then `wait 0` cancels it and a new wait replaces it. Outside a session or without a number it raises.
-- The model is not asked in between: the `goal` plugin asks nothing while `timer` is set.
-- A new or loaded chat ends the wait. `timer` is set while it runs and `until` says when it is over.
+- During a turn `wait <minutes>` requests a `steer` pause. `held` is its duration. The countdown starts once all tool results are kept, before `steer.hold`. Expiry resumes that same turn, with no intermediate inference or new user message.
+- Steering messages (`steer.add`, not the queue), F6, `/continue` and `/wait 0` release the timed pause early. A pending steering message prevents it. A manual pause stays manual. Interruption or failure cancels the turn's wait.
+- When idle, or if the reply ends without another tool step, expiry waits for `agent.ready()` and starts a turn with `The wait of <minutes> minutes is over. Continue.`
+- Waits require a session and finite non-negative minutes. A new wait replaces the old one; zero cancels it. `timer` is the chat task while counting down, `until` its deadline. The goal plugin does not start another round while it runs.
 
 ### Commands (`commands.py`)
 

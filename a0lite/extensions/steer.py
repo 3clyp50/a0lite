@@ -30,15 +30,23 @@ def take(texts: list[str]) -> list[str]:
     return taken
 
 
-@after("extensions.agent.more")
-async def join(call: Call) -> None:
-    """The messages that waited for this point of the turn join it, shown as inputs from now on.
+@extensible
+def add(*texts: str) -> None:
+    """Send messages into this turn, not the queue behind it."""
+    waiting.extend(texts)
 
-    The model gets each inside `prompts/steer.md`, which tells it to go on with its work afterwards.
-    A paused turn is held here until it may go on, where it has more to do or messages wait."""
+
+@before("extensions.agent.more")
+async def hold(call: Call) -> None:
+    """Hold after all tools, before even a compaction can ask the model again."""
     if paused and (call.args[0] or waiting):
         agent.state("Paused")
         await paused.wait()
+
+
+@after("extensions.agent.more")
+def join(call: Call) -> None:
+    """Echo the messages that join this turn and give each to the model inside `prompts/steer.md`."""
     for text in (texts := take(waiting)):
         box.echo(text)
     call.result += [config.prompt("steer").strip().replace("{message}", text) for text in texts]
@@ -61,7 +69,7 @@ def enter(target: box.Box, key: str) -> bool:
     text = target.text.strip()
     if target.label or not text or text.startswith("/") or not kernel.busy():
         return False
-    (waiting if key == "enter" else queued).append(text)
+    (add if key == "enter" else queued.append)(text)
     box.history.append(text)
     target.reset()
     return True
@@ -77,13 +85,14 @@ def move(target: box.Box, key: str) -> bool:
     if key == "f2" and waiting:
         chat.start(send("\n\n".join(take(waiting)), interrupt=True))
     elif key == "f4":
-        waiting.extend(take(queued))
+        add(*take(queued))
     elif key != "f2" and not target.label:
         target.edit(0, len(target.text), "\n\n".join([*take(waiting if key == "f3" else queued), *[text] * bool(text)]))
     return True
 
 
 @box.on("f6")
+@extensible
 def pause(target: box.Box | None = None, key: str = "") -> bool:
     """F6 pauses the answer that is being made once its tools are done, and lets a paused one go on."""
     global paused
@@ -128,7 +137,7 @@ def message(args: str):
         return once(text)
     text = text if session.local() else OUTSIDE + text
     if kernel.busy():
-        (queued if flag == "--queue" else waiting).append(text)
+        (queued.append if flag == "--queue" else add)(text)
     else:
         chat.start(send(text))
 
