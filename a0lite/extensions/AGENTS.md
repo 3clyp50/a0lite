@@ -254,7 +254,8 @@ text = await run(Box(label="Chat name"))
 ### Terminal (`terminal.py`)
 
 - The tool's description is `prompts/terminal.md`, read when the extension is loaded; the descriptions of its parameters are in `PARAMETERS`.
-- The tool `terminal(command, input, reset, session, background)`: `command` runs a command or script, `input` types a line into what is running (Enter is added; `"\n"` is Enter alone; while a command runs, `input` wins over a `command` in the same call), neither waits for more output, `reset` ends the session first. `session` numbers separate shells, 0 when left out.
+- The tool `terminal(command, input, reset, session, background, wait)`: `command` runs a command or script, `input` types a line into what is running (Enter is added; `"\n"` is Enter alone; while a command runs, `input` wins over a `command` in the same call), neither waits for more output, `reset` ends the session first. `session` numbers separate shells, 0 when left out.
+- `wait` is an optional integer in seconds, clamped to at least 1. On a command, input or follow-up it replaces the silence and total limits for that call only. Completion and questions still return early. Background calls keep their short grace period. `/wait` separately schedules a new turn in minutes.
 - Before shell lookup, `session` must parse as an integer from its text. Only `true` or the string `"true"` (case-insensitive) enables `reset` or `background`.
 - With no command or input, `tools.title` shows `Waiting for session N`, `Background session N` or `Reset session N`.
 - All three timeout notes tell the agent to reuse the same session and omit `command`. The call waits by default, `background=true` moves the running command to the background with a completion notification, and `reset=true` ends the session.

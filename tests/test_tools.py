@@ -202,6 +202,15 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(long.endswith("[exit code 1]"))
         self.assertEqual(await run(command="echo ready"), "ready")
 
+    async def test_terminal_wait_overrides_timeouts_for_one_call(self):
+        run = self.terminal.terminal
+        self.assertEqual((await run(command="echo quick", wait=0)).text, "quick")
+        self.assertIn("Still running after 1s", (await run(command="sleep 1.4; echo late", wait=-1)).text)
+        with mock.patch.dict(self.terminal.TIMES, run=(0.1, 0.1, 0.2, 0.1), wait=(0.1, 0.1, 0.2, 0.1)):
+            self.assertEqual((await run(wait=1)).text, "late")
+            self.assertEqual((await run(command="sleep 0.3; echo done", wait=1)).text, "done")
+            self.assertIn("No output for 0.1s", (await run(command="sleep 1")).text)
+
     async def test_timer_and_background_output_wait_for_standalone_compaction(self):
         from extensions import background, chat, compact, llm, wait
 

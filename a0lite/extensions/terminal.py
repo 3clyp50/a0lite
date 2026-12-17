@@ -148,12 +148,14 @@ def create_shell() -> Shell:
     return Shell()
 
 
-async def follow(shell: Shell, mode: str) -> Result:
+async def follow(shell: Shell, mode: str, wait: int | None = None) -> Result:
     """Collect output until the command ends or it is time to hand control back; the text for the model.
 
     It went well with exit code 0, badly with another or when the shell is gone, and goes on otherwise.
     """
     first, between, total, dialog = TIMES[mode]
+    if wait is not None:
+        first = between = total = wait
     start = last = time.monotonic()
     got = False
     while True:
@@ -166,7 +168,7 @@ async def follow(shell: Shell, mode: str) -> Result:
             note = "" if shell.status == "0" else f"[exit code {shell.status}]"
         elif (code := shell.exited()) is not None:
             note = f"[The shell exited with code {code}. The next command starts a new one.]"
-        elif now - start > total:
+        elif now - start >= total:
             note = f"[Still running after {total}s. {TIMEOUT_HINT}]"
         elif not got and now - start > first:
             note = f"[No output for {first}s. {TIMEOUT_HINT}]"
@@ -189,6 +191,7 @@ PARAMETERS = {
         "input": {"type": "string", "description": "Text typed into running program, Enter added; \"\\n\" is Enter alone"},
         "reset": {"type": "boolean", "description": "End session and all in it first"},
         "session": {"type": "integer", "description": "Session number, default 0; other number is other shell"},
+        "wait": {"type": "integer", "description": "Max seconds to wait for completion on this call. Default adaptive; 30s silence on new commands."},
         "background": {"type": "boolean", "description": "Run command in background, or move running session to background without command"},
     },
 }
@@ -226,8 +229,10 @@ def syntax(call: Call) -> None:
 
 
 @tool("terminal", config.prompt("terminal"), PARAMETERS)
-async def terminal(command: str = "", input: str = "", reset: bool = False, session: int = 0, background: bool = False) -> str | Result:
+async def terminal(command: str = "", input: str = "", reset: bool = False, session: int = 0, background: bool = False, wait: int | None = None) -> str | Result:
     session = int(str(session))
+    if wait is not None:
+        wait = max(1, int(str(wait)))
     reset = str(reset).lower() == "true"
     background = str(background).lower() == "true"
     shell = shells.get(session)
@@ -237,10 +242,10 @@ async def terminal(command: str = "", input: str = "", reset: bool = False, sess
     if not shell:
         shell = shells[session] = create_shell()
     async with shell.turn:
-        return await call(shell, command, input, reset, background)
+        return await call(shell, command, input, reset, background, wait)
 
 
-async def call(shell: Shell, command: str, input: str, reset: bool, background: bool = False) -> str | Result:
+async def call(shell: Shell, command: str, input: str, reset: bool, background: bool = False, wait: int | None = None) -> str | Result:
     """One call in a shell that no other call is using."""
     if not shell.started:
         await follow(shell, "run")  # until its first prompt
@@ -262,7 +267,7 @@ async def call(shell: Shell, command: str, input: str, reset: bool, background: 
     try:
         if background:  # its output stays in the shell, for the message that comes when it ends
             return await asyncio.wait_for(follow(shell, "run"), GRACE)
-        return await follow(shell, "run" if command or input else "wait")
+        return await follow(shell, "run" if command or input else "wait", wait)
     except TimeoutError:
         return Result("[Running in the background. A message comes when it ends.]", None)
     except asyncio.CancelledError:  # the user interrupted the turn: Ctrl+C for what runs, and its output so far is kept
