@@ -248,6 +248,12 @@ class LlmTest(unittest.TestCase):
         config.forget("providers", "codex", "reasoning", "levels")
         self.assertEqual(config.load()["providers"]["codex"]["reasoning"], {"field": "reasoning/effort"})
 
+    def test_bedrock_suggests_models_without_fetching_a_catalog(self):
+        provider = self.llm.providers()["bedrock"]
+        self.assertEqual((provider.api, provider.key), ("chat", "$BEDROCK_API_KEY"))
+        with mock.patch.object(self.llm, "fetch", side_effect=AssertionError):
+            self.assertIn("openai.gpt-oss-120b-1:0", asyncio.run(self.llm.models(provider)))
+
     def test_provider_dialog_asks_for_the_fields_a_provider_names(self):
         import extensions.model as model
 

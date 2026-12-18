@@ -1,0 +1,7 @@
+{
+  "name": "a0lite/bedrock",
+  "title": "Amazon Bedrock",
+  "description": "Amazon Bedrock as a provider, over OpenAI Chat Completions",
+  "version": "0.1.0",
+  "a0lite": ">=0.15.1"
+}

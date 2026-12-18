@@ -53,4 +53,4 @@ subprocess.run(["uv", "pip", "install", "--python", sys.executable, "requests"],
 
 | Child | Scope |
 | --- | --- |
-| [a0lite/AGENTS.md](a0lite/AGENTS.md) | The bundled plugins: `acp`, `pipe`, `anthropic`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |
+| [a0lite/AGENTS.md](a0lite/AGENTS.md) | The bundled plugins: `acp`, `pipe`, `anthropic`, `bedrock`, `codex`, `gemini`, `goal`, `transcript`, `image`, `heal`, `update`, `tips` |

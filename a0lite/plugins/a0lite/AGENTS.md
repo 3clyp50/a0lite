@@ -11,6 +11,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 | `acp` | `acp.py` | `acp`: A0 Lite as an agent of the Agent Client Protocol: the router a client starts and the worker of each session |
 | `pipe` | `pipe.py` | One isolated, steerable turn over JSON lines |
 | `anthropic` | `anthropic.py` | Claude as a provider: the Messages API of Anthropic |
+| `bedrock` | `bedrock.py` | Amazon Bedrock Runtime over Chat Completions |
 | `codex` | `codex.py` | A ChatGPT subscription as a provider: the sign-in, its tokens, the Responses API of Codex |
 | `gemini` | `gemini.py` | Gemini as a provider: the Gemini API of Google |
 | `goal` | `goal.py`, and `prompts/goal.md` | `/goal`: an objective the agent is asked about after every turn until it rests |
@@ -25,7 +26,7 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - The rules of [../AGENTS.md](../AGENTS.md) and of [../../extensions/AGENTS.md](../../extensions/AGENTS.md) apply. A plugin here imports bundled extensions (`from extensions import agent`) and its own siblings (`from . import sibling`), never another plugin without naming it in `dependencies`.
 - A feature belongs here, not in `extensions/`, when A0 Lite is complete without it and no bundled extension imports it. `wait.py` stays an extension for that reason: the terminal tool tells the model of it.
 - A hook target in here is `plugins.a0lite.<plugin>.extensions.<file>.<function>`.
-- Each provider plugin registers its `PRESET` dictionary in `llm.PRESETS` and its API in `llm.APIS`.
+- Each provider plugin registers its defaults in `llm.PRESETS` and any new API in `llm.APIS`.
 - Each plugin has a `plugin.json` with `name`, `title`, `description`, `version` and `a0lite`.
 - A tip about what a plugin brings is a line of that plugin's own `tips.txt`, so it is shown only while the plugin is on; see Tips.
 
@@ -59,6 +60,11 @@ The plugins A0 Lite ships with, under the author `a0lite`: features that work li
 - Cache: every request has `cache_control` at its top, so the API reads what was sent before from the cache and writes the rest there.
 - Usage is counted the way `llm.usage` has it: the prompt is `input_tokens` plus what was read from the cache and written to it, and what was read is `cached_tokens`.
 - A reply that stops with `refusal`, and an error inside the stream, are raised; an overloaded or rate-limited one as `llm.Unavailable`.
+
+### Amazon Bedrock (`bedrock/extensions/bedrock.py`)
+
+- `bedrock` uses the built-in Chat Completions API. `/provider` asks for the regional Runtime URL (default Stockholm, `eu-north-1`) and `BEDROCK_API_KEY`. Replace short-term keys when they expire.
+- Runtime has no `GET /models`. `/model` suggests GPT-OSS 120B and 20B or accepts a typed Chat Completions model ID for the region.
 
 ### Gemini (`gemini/extensions/gemini.py`)
 
