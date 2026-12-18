@@ -1,4 +1,6 @@
-persistent bash per session, starts in cwd
-batch related steps. parallel calls need distinct sessions. sample large inputs, compute in shell, filter output
-if still running, same session with no command to wait, input to answer (\u0003 for Ctrl+C), reset to end
-background notifies on completion, ends with agent. detach services with nohup
+persistent bash per session, default 0, starts in cwd
+batch related steps, parallel calls need distinct sessions
+sample large inputs, compute in shell, filter output
+if running use same session, omit command to wait
+reset replaces session before command, \u0003 for Ctrl+C to interrupt and keep session
+background notifies on completion, ends with agent, nohup to detach

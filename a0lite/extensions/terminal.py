@@ -45,6 +45,15 @@ def clean(text: str) -> str:
     return "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1] for line in CODES.sub("", text).split("\n"))
 
 
+def keystrokes(text: str) -> str:
+    """Add Enter to plain text only. Models sometimes double-escape control keys."""
+    if re.match(r"\\u00(?:[01][0-9a-f]|7f)", text, re.I):
+        return chr(int(text[2:6], 16)) + text[6:]
+    if re.search(r"[\x00-\x1f\x7f]", text):
+        return text
+    return text.removesuffix(r"\n") + "\n"
+
+
 @extensible
 def spawn(marker: str) -> tuple[list[str], dict[str, str]]:
     """What a session runs, and its environment: a bash whose prompt is `marker`, the exit code and `]`."""
@@ -187,12 +196,12 @@ async def follow(shell: Shell, mode: str, wait: int | None = None) -> Result:
 PARAMETERS = {
     "type": "object",
     "properties": {
-        "command": {"type": "string", "description": "Shell command or script, any length"},
-        "input": {"type": "string", "description": "Text typed into running program, Enter added; \"\\n\" is Enter alone"},
-        "reset": {"type": "boolean", "description": "End session and all in it first"},
-        "session": {"type": "integer", "description": "Session number, default 0; other number is other shell"},
-        "wait": {"type": "integer", "description": "Seconds to wait. 0 for adaptive timeout (preferred)."},
-        "background": {"type": "boolean", "description": "Run command in background, or move running session to background without command"},
+        "command": {"type": "string"},
+        "input": {"type": "string"},
+        "reset": {"type": "boolean"},
+        "session": {"type": "integer"},
+        "wait": {"type": "integer", "description": "seconds to wait. 0 adaptive - preferred"},
+        "background": {"type": "boolean"},
     },
 }
 
@@ -259,7 +268,7 @@ async def call(shell: Shell, command: str, input: str, reset: bool, background: 
     if command:
         shell.run(command)
     elif input:
-        shell.send(input.removesuffix("\\n").removesuffix("\n") + "\n")  # "\n" is Enter alone, also when a model writes the two characters
+        shell.send(keystrokes(input))
     elif not shell.busy and not (shell.text + shell.pending).strip():  # output of a command that ended between calls is still handed over
         return "[The session was reset.]" if reset else "[Nothing is running in this session.]"
     if not shell.busy and (command or input):  # it starts now

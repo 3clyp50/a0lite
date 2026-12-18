@@ -202,6 +202,23 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(long.endswith("[exit code 1]"))
         self.assertEqual(await run(command="echo ready"), "ready")
 
+    def test_terminal_keystrokes(self):
+        keys = self.terminal.keystrokes
+        for text in ("yes", "yes\n", r"yes\n"):
+            self.assertEqual(keys(text), "yes\n")
+        for key in ("\x04", "\t", "\x1b", "\x1b[A", "\x7f", "\n", "\r"):
+            self.assertEqual(keys(key), key)
+            self.assertEqual(keys(r"\u%04x" % ord(key[0]) + key[1:]), key)
+
+    async def test_terminal_control_keys_preserve_exit_status(self):
+        run = self.terminal.terminal
+        with mock.patch.dict(self.terminal.TIMES, run=(1, 1, 2, 0.1)):
+            for key in ("\x03", r"\u0003"):
+                await run(command="bash -c 'trap \"exit 7\" INT; read -p \"Ready? \" answer'")
+                self.assertEqual((await run(input=key)).text, "[exit code 7]")
+            await run(command="read -p 'Ready? ' answer || false")
+            self.assertEqual((await run(input=r"\u0004")).text, "[exit code 1]")
+
     async def test_terminal_wait_overrides_timeouts_for_one_call(self):
         run = self.terminal.terminal
         self.assertIn("Still running after 1s", (await run(command="sleep 1.4; echo late", wait=-1)).text)
