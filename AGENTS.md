@@ -132,7 +132,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
 | `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far, on GitHub and on PyPI |
-| `.github/workflows/auto-close.yml` | Comments on and closes newly opened issues and pull requests, not reopened ones. Never check out PR code. Review and reopening happen separately. |
+| `.github/workflows/auto-close.yml` | Labels new issues and pull requests `auto-closed`, comments and closes them. Reopening only removes the label. Never check out PR code. |
 | `.github/FUNDING.yml` | The sponsor button on GitHub: the organization `agent0ai` |
 | `LICENSE` | MIT, as Agent Zero's |
 | `CONTRIBUTING.md` | Community plugins via the independent Lite index linked from the README; pull requests only for critical security vulnerabilities |
