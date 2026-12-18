@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="650" viewBox="0 0 1200 650" role="img" aria-labelledby="title desc">
+  <title id="title">Token consumption benchmark</title>
+  <desc id="desc">Total tokens on matched tasks. Gemini 4 Neon, 23 pairs: A0 Lite 176,839 vs Pi 393,324. GPT 6.3 Astra, 25 pairs: A0 Lite 88,237 vs Codex CLI 1,038,738. Opus 5.5, 25 pairs: A0 Lite 160,414 vs Claude Code 1,797,756. All bars use the same linear scale.</desc>
+  <defs>
+    <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#159aff"/><stop offset="1" stop-color="#0066f5"/></linearGradient>
+    <linearGradient id="navy" x2="0" y2="1"><stop stop-color="#303f70"/><stop offset="1" stop-color="#101939"/></linearGradient>
+    <!-- Agent Zero Lite: banner.svg; Pi: pi.dev/logo-auto.svg; Codex and Claude Code: github.com/lobehub/lobe-icons -->
+    <g id="a0" fill="#0075f7" transform="scale(.137) translate(-424.5 -250)"><path d="m544.42 405.31c-39.72-68.26-79.62-136.82-120.32-206.76-40.28 69.77-79.96 138.53-119.59 207.19h-61.51c60.46-104.5 181.27-311.74 181.27-311.74 0 0 121.33 206.76 181.78 311.31 0 0-61.64 0-61.63 0z"/><path d="m501.71 405.6h-156.08c10.39-18.07 20.44-35.56 30.42-52.9h95.91c9.73 17.29 19.4 34.5 29.75 52.9z"/></g>
+    <g id="pi" transform="scale(.09373) translate(-400 -400)"><path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/></g>
+    <g id="codex" fill-rule="evenodd" transform="scale(2) translate(-12 -12)"><path d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"/></g>
+    <g id="claude" fill="#d77552" fill-rule="evenodd" transform="scale(2.4) translate(-12 -12)"><path d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z"/></g>
+  </defs>
+  <rect width="1200" height="650" rx="26" fill="#e6f3fd"/>
+  <g font-family="Inter, Arial, sans-serif" font-weight="700" fill="#0a1234">
+    <text x="52" y="94" font-size="64" letter-spacing="-2">Token consumption<tspan x="52" dy="68" fill="#0070ed">benchmark</tspan></text>
+    <path d="M48 466H1152" stroke="#b4cee6" stroke-width="2"/>
+    <path d="M410 488V616M790 488V616" stroke="#c2daee" stroke-width="2"/>
+    <g text-anchor="middle">
+      <g aria-label="Gemini 4 Neon">
+        <path fill="url(#blue)" d="M77 466V438.62q0-10 10-10h102q10 0 10 10V466Z"/>
+        <text x="138" y="412.62" font-size="32" fill="#0066dd">177k</text>
+        <use xlink:href="#a0" x="138" y="511"/>
+        <text x="138" y="563" font-size="22">A0 Lite</text>
+        <path fill="url(#navy)" d="M241 466V392.86q0-10 10-10h102q10 0 10 10V466Z"/>
+        <text x="302" y="366.86" font-size="32" fill="#101939">393k</text>
+        <use xlink:href="#pi" x="302" y="511"/>
+        <text x="302" y="563" font-size="22">Pi</text>
+        <text x="220" y="614" font-size="30">Gemini 4 Neon</text>
+      </g>
+      <g aria-label="GPT 6.3 Astra">
+        <path fill="url(#blue)" d="M457 466V457.35q0-10 10-10h102q10 0 10 10V466Z"/>
+        <text x="518" y="431.35" font-size="32" fill="#0066dd">88k</text>
+        <use xlink:href="#a0" x="518" y="511"/>
+        <text x="518" y="563" font-size="22">A0 Lite</text>
+        <path fill="url(#navy)" d="M621 466V256.44q0-10 10-10h102q10 0 10 10V466Z"/>
+        <text x="682" y="230.44" font-size="32" fill="#101939">1.04m</text>
+        <use xlink:href="#codex" x="682" y="511"/>
+        <text x="682" y="563" font-size="22">Codex CLI</text>
+        <text x="600" y="614" font-size="30">GPT 6.3 Astra</text>
+      </g>
+      <g aria-label="Opus 5.5">
+        <path fill="url(#blue)" d="M837 466V442.09q0-10 10-10h102q10 0 10 10V466Z"/>
+        <text x="898" y="416.09" font-size="32" fill="#0066dd">160k</text>
+        <use xlink:href="#a0" x="898" y="511"/>
+        <text x="898" y="563" font-size="22">A0 Lite</text>
+        <path fill="url(#navy)" d="M1001 466V96.00q0-10 10-10h102q10 0 10 10V466Z"/>
+        <text x="1062" y="70.00" font-size="32" fill="#101939">1.80m</text>
+        <use xlink:href="#claude" x="1062" y="511"/>
+        <text x="1062" y="563" font-size="22">Claude Code</text>
+        <text x="980" y="614" font-size="30">Opus 5.5</text>
+      </g>
+    </g>
+  </g>
+</svg>

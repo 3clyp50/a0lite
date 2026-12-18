@@ -10,18 +10,18 @@ This directory owns the task fixtures, graders, Docker images, token and RAM mea
 
 ## Local Contracts
 
-- Compare both agents on identical tasks and models. Keep their native prompts and tools.
+- Compare A0 Lite separately with Pi on Gemini 4 Neon, Codex CLI on GPT-6.3 Astra and Claude Code on Opus 5.5. Use identical fixtures within each pair and keep native prompts and tools. Record runtime versions, provider differences and model settings.
 - Count first-request system text, default skill listings and tool definitions with the same tokenizer. Keep this separate from provider-reported task usage.
-- Measure full installs in the `installed` Docker stage, including shipped assets, dependencies, runtimes and package managers. Keep the release file list in `Dockerfile.dockerignore` current.
+- Measure full installs in the `idle` Docker stage, including shipped assets, dependencies, runtimes and package managers. Keep the release file list in `Dockerfile.dockerignore` current.
 - Count A0 Lite's `@extensible` functions and Pi's named `ExtensionAPI.on` events separately.
 - Keep credentials, raw runs and screenshots outside the repository. Never put credentials into build contexts, images or command arguments.
-- Score one completed run per agent, task and model. Keep incorrect answers. Only fill missing records or runs without usage. Keep the originals outside the checkout and explain the selection method.
+- Retry an unsuccessful task once in a fresh container. Preserve the first attempt and use the retry for scoring. Count incomplete runs as non-passes. Compare tokens only on mutually completed pairs, including incorrect answers. Explain historical differences in retry policy.
 - Measure RAM in fresh installs at the signed-in prompt, during the same task and after it. Keep the full process tree and sampling window consistent.
 
 ## Work Guidance
 
-Use the report's commands from the repository root. Update the report and README together when results change. Show peak RAM and rounded token savings in the README. Keep the full measurements in the report.
+Use the report's commands from the repository root. Update the report and README together when results change. Show peak RAM, installed size and token multipliers relative to the same-model A0 Lite baseline in the README. Keep the full measurements in the report.
 
 ## Verification
 
-Run `python3 tests/benchmarks/run.py validate` after building the task image. Check the complete run matrix with `summarize.py`. Use the report's offline `prompt.py` capture and installation commands to verify the README figures. The separate `idle.py` run checks startup and the expected task answer before reporting RAM.
+Run `python3 tests/benchmarks/run.py validate --against <agent>` after building each task image (`pi`, `codex`, `claude`). Check each pair of harnesses with `summarize.py <folder> --against <agent>`. Use the report's offline `prompt.py` capture and installation commands to verify the README figures. The separate `idle.py` run checks startup and the expected task answer before reporting RAM.

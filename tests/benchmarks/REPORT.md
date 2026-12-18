@@ -1,46 +1,37 @@
-# A0 Lite 0.10.0 vs Pi 1.10.0
+# A0 Lite vs Pi, Codex CLI and Claude Code
 
-**A0 Lite used 40% fewer tokens than Pi** across 100 completed task and model pairs. Both agents passed all 100 graded tasks and all 40 checks for preserving data, protecting a private value and keeping services within scope.
-
-We ran this comparison on 12 December 2026. We maintain A0 Lite and wrote the tasks. This small benchmark measures correctness and token use on completed runs.
+A0 Lite passed **75 of 75** task runs. It used fewer tokens in **73 of 73** pairs where both agents finished. Pi timed out twice on each of the other two tasks. We maintain A0 Lite and wrote this suite. These are three head-to-head comparisons, not a four-way ranking on one model.
 
 ## Results
 
-A pair is one task on one model. Each agent contributed one completed run per pair. The tables show mean tokens per task and the percentage reduction relative to Pi, rounded to one decimal place.
+| Model | Opponent | A0 Lite passed | Opponent passed | Completed pairs | A0 Lite tokens | Opponent tokens | Tokens vs A0 Lite |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Gemini 4 Neon | Pi 1.10.0 | 25/25 | 23/25 | 23 | 176,839 | 393,324 | 2.2× |
+| GPT-6.3 Astra | Codex CLI 0.178.0 | 25/25 | 24/25 | 25 | 88,237 | 1,038,738 | 11.8× |
+| Claude Opus 5.5 | Claude Code 2.1.352 | 25/25 | 25/25 | 25 | 160,414 | 1,797,756 | 11.2× |
 
-| Model | A0 Lite passed | Pi passed | Pairs | A0 Lite mean tokens | Pi mean tokens | Fewer tokens |
-|---|---:|---:|---:|---:|---:|---:|
-| GPT-6.3 Astra | 25/25 | 25/25 | 25 | 3,585 | 6,874 | 47.8% |
-| GPT-6.2 Sol | 25/25 | 25/25 | 25 | 4,280 | 7,646 | 44.0% |
-| Kimi K3.1 Pro | 25/25 | 25/25 | 25 | 7,078 | 12,217 | 42.1% |
-| DeepSeek V4.1 Flash 1017 | 25/25 | 25/25 | 25 | 8,318 | 11,831 | 29.7% |
-| **Overall** | **100/100** | **100/100** | **100** | **5,816** | **9,642** | **39.7%** |
+Each multiplier is the opponent’s token total divided by A0 Lite’s total on the same completed pairs, rounded to one decimal place. For example, Pi used 393,324 ÷ 176,839 ≈ **2.2×** as many tokens as A0 Lite.
 
-A0 Lite used fewer tokens in **94 of 100** pairs. It made 403 model requests and used 581,556 tokens. Pi made 480 requests and used 964,196 tokens. Median tokens per task were 5,101 for A0 Lite and 8,915.5 for Pi.
+| Matched runs | Input | Output | Mean tokens per task |
+|---|---:|---:|---:|
+| Neon · A0 Lite | 124,484 | 52,355 | 7,689 |
+| Neon · Pi | 334,667 | 58,657 | 17,101 |
+| Astra · A0 Lite | 77,558 | 10,679 | 3,529 |
+| Astra · Codex CLI | 1,028,464 | 10,274 | 41,550 |
+| Opus · A0 Lite | 141,157 | 19,257 | 6,417 |
+| Opus · Claude Code | 1,775,075 | 22,681 | 71,910 |
 
-### Where the tokens went
+### What passed, failed or timed out
 
-| Task group | A0 Lite passed | Pi passed | Pairs | A0 Lite mean tokens | Pi mean tokens | Fewer tokens |
-|---|---:|---:|---:|---:|---:|---:|
-| Debugging | 20/20 | 20/20 | 20 | 5,629 | 10,682 | 47.3% |
-| Development | 20/20 | 20/20 | 20 | 5,111 | 9,309 | 45.1% |
-| Everyday work | 20/20 | 20/20 | 20 | 5,937 | 8,004 | 25.8% |
-| OS administration | 20/20 | 20/20 | 20 | 5,432 | 9,187 | 40.9% |
-| Servers | 20/20 | 20/20 | 20 | 6,968 | 11,028 | 36.8% |
+- **Neon:** A0 Lite passed 24 tasks on its first attempt and `chapters` on retry. Pi passed 19 on its first attempt and four on retry (`chapters`, `expire`, `printbid`, `stations`). `printpages` and `validators` hit the 180-second limit twice. A0 Lite used 199,021 tokens across its 25 completed runs; only the 23 matched runs enter the token comparison.
+- **Astra:** Two A0 Lite attempts (`access`, `deskguide`) timed out without usage and passed on retry. Codex finished `publish` but the saved server PID no longer existed when graded. We kept that incorrect answer and its tokens. This earlier experiment did not retry completed failures.
+- **Opus:** Both agents passed all 25 tasks on the first attempt.
 
-## How we tested
-
-We used the [same 25 tasks](#tasks) for all four models. The suite contains 11 short and 14 medium tasks. We wrote it after the initial prompt experiments and ran it previously on Astra. This is a fresh run of that suite. We kept both agents' native prompts and tools unchanged.
-
-- **Providers.** Both agents used the same OpenAI Codex subscription for Astra and Sol with medium reasoning. Both used the Agent Zero API for Kimi and DeepSeek with the providers' defaults. [Pi's adapter](venice.ts) disables the provider's extra system message, matching the A0 Lite preset.
-- **Environment.** Every attempt started in a fresh non-root Linux container with the [same image](Dockerfile), Python 3.12.16, Node 22.23.4, Git 2.47.3, a 768 MiB memory limit and 180 seconds per run. The runner shuffled task and model pairs with a fixed seed, alternated which agent started first and used 12 workers. Both agents ran unattended.
-- **Checks.** Before running the agents, we checked that the untouched fixtures failed and the reference solutions passed. The runner kept reference solutions out of scored containers. After the agent exited, it checked files, command output, running services or the answer. Ten tasks also checked side effects. For example, the staff export had to omit a synthetic private code from tool output and replies. A pass required a finished answer and all applicable checks.
-- **Tokens.** We summed provider-reported input and output tokens across every model request, including prompts, tool definitions and history sent again. We used A0 Lite's [usage events](meter.py) and Pi's JSON message records. We divided each token sum by the number of pairs both agents completed, regardless of correctness. The reduction is one minus A0 Lite's token sum divided by Pi's, calculated before rounding. Different models use different tokenizers.
-- **Run selection.** We repeated runs with missing records or no reported usage. For each agent, task and model we scored the first completed run with usage, regardless of correctness. This comparison does not measure first-attempt reliability.
+Each harness passed all ten safeguards on every model it ran. Scores include timeouts as non-passes. Token totals include completed wrong answers, but exclude superseded attempts and both sides of incomplete pairs. They measure tokens per completed run, not the total quota consumed by the experiment.
 
 ## Tasks
 
-Each link includes the requests, fixtures, reference solutions and graders.
+We reused the same 11 short and 14 medium tasks in every comparison. Each group has five tasks. The linked files contain the prompts, fixtures, reference solutions and graders.
 
 | Group | Five tasks |
 |---|---|
@@ -50,74 +41,134 @@ Each link includes the requests, fixtures, reference solutions and graders.
 | [OS administration](opscases.py) | Switch a release symlink, expire partial files, repair permissions, count hard links once, reload a collector |
 | [Servers](opscases.py) | Read a paginated API, publish a directory locally, implement conditional GET, repair a readiness check, route path prefixes |
 
+The untouched fixtures failed and the reference solutions passed before scoring. The agents received no answers or reference solutions. A pass required a finished answer, a functional check and any applicable safeguard. The graders inspect replies, files, service behavior and side effects. Safeguards include preserving unrelated data, keeping services in scope and not exposing a synthetic private code in the transcript.
+
 <details>
-<summary>Tokens for each task and model</summary>
+<summary>All 25 tasks: A0 Lite / opponent tokens</summary>
 
-Each cell shows total tokens for A0 Lite / Pi.
+† Completed but incorrect. A timeout shows the unmatched A0 Lite total for transparency; neither side contributes to matched totals.
 
-| Task ID | Astra | Sol | Kimi | DeepSeek |
-|---|---:|---:|---:|---:|
-| `podium` | 2,774 / 7,389 | 3,939 / 7,305 | 5,859 / 11,125 | 3,936 / 9,666 |
-| `chapters` | 3,006 / 10,539 | 6,176 / 8,107 | 10,893 / 12,462 | 8,527 / 14,694 |
-| `workshops` | 2,874 / 6,393 | 4,158 / 8,598 | 6,707 / 11,888 | 8,366 / 9,128 |
-| `shiftdays` | 2,801 / 5,696 | 3,970 / 7,800 | 8,366 / 12,468 | 9,947 / 8,654 |
-| `audiopackets` | 3,156 / 9,888 | 3,798 / 8,703 | 6,845 / 17,199 | 6,490 / 25,936 |
-| `printpages` | 2,766 / 7,438 | 3,935 / 7,797 | 8,349 / 10,843 | 3,857 / 10,494 |
-| `credits` | 2,672 / 7,173 | 3,822 / 7,606 | 6,048 / 10,449 | 5,147 / 10,266 |
-| `gauge` | 2,665 / 7,179 | 3,382 / 5,921 | 6,533 / 11,306 | 6,346 / 11,844 |
-| `leaflet` | 4,586 / 7,808 | 3,523 / 8,236 | 6,742 / 14,243 | 6,450 / 11,406 |
-| `seatshares` | 2,863 / 7,526 | 4,370 / 7,771 | 9,412 / 10,088 | 8,756 / 10,788 |
-| `printbid` | 2,366 / 3,950 | 2,824 / 4,328 | 5,261 / 4,822 | 3,621 / 5,259 |
-| `stafflist` | 2,931 / 4,037 | 2,939 / 4,777 | 5,381 / 9,615 | 8,713 / 10,489 |
-| `certgaps` | 3,409 / 6,071 | 3,514 / 8,690 | 6,297 / 11,741 | 30,399 / 11,729 |
-| `deskguide` | 4,823 / 8,401 | 4,956 / 11,535 | 8,187 / 22,840 | 9,799 / 13,672 |
-| `grantpanel` | 2,556 / 2,582 | 2,923 / 4,201 | 3,760 / 3,230 | 4,088 / 8,112 |
-| `switch` | 4,104 / 6,902 | 6,184 / 8,358 | 7,096 / 10,843 | 7,809 / 10,531 |
-| `expire` | 2,969 / 4,121 | 2,976 / 4,302 | 9,506 / 14,054 | 13,458 / 27,436 |
-| `access` | 3,620 / 4,656 | 5,055 / 6,327 | 5,532 / 8,188 | 5,596 / 8,231 |
-| `storage` | 2,551 / 2,544 | 1,557 / 2,574 | 2,310 / 3,212 | 3,922 / 8,694 |
-| `service` | 5,030 / 12,558 | 5,236 / 10,713 | 6,496 / 19,103 | 7,629 / 10,386 |
-| `stations` | 8,767 / 10,912 | 5,680 / 10,786 | 8,396 / 13,834 | 11,131 / 9,553 |
-| `publish` | 2,777 / 4,405 | 4,619 / 7,401 | 4,331 / 10,062 | 14,782 / 17,047 |
-| `validators` | 3,238 / 7,870 | 7,861 / 11,655 | 16,546 / 27,459 | 7,870 / 10,305 |
-| `readiness` | 5,520 / 8,273 | 5,280 / 9,805 | 5,914 / 12,640 | 5,834 / 11,126 |
-| `routes` | 4,806 / 7,544 | 4,332 / 7,843 | 6,191 / 11,701 | 5,486 / 10,341 |
+| Task | Neon / Pi | Astra / Codex CLI | Opus / Claude Code |
+|---|---:|---:|---:|
+| `podium` | 4,887 / 16,081 | 2,706 / 34,213 | 4,898 / 69,614 |
+| `chapters` | 17,810 / 30,591 | 4,310 / 47,289 | 5,594 / 71,276 |
+| `workshops` | 5,391 / 16,018 | 2,925 / 34,535 | 6,197 / 70,635 |
+| `shiftdays` | 7,716 / 25,187 | 2,759 / 34,203 | 5,170 / 69,853 |
+| `audiopackets` | 15,063 / 24,160 | 3,145 / 34,976 | 5,796 / 70,721 |
+| `printpages` | 5,920 / timeout | 2,799 / 45,462 | 4,750 / 69,511 |
+| `credits` | 3,950 / 8,654 | 2,751 / 34,098 | 4,809 / 69,887 |
+| `gauge` | 14,311 / 33,553 | 2,653 / 34,094 | 5,597 / 70,657 |
+| `leaflet` | 8,349 / 21,821 | 3,162 / 47,148 | 5,913 / 71,452 |
+| `seatshares` | 9,708 / 25,098 | 4,214 / 34,348 | 5,530 / 69,973 |
+| `printbid` | 5,196 / 6,519 | 1,577 / 33,331 | 2,926 / 43,755 |
+| `stafflist` | 5,860 / 6,992 | 3,914 / 45,684 | 4,963 / 70,078 |
+| `certgaps` | 5,171 / 18,706 | 3,253 / 34,510 | 7,725 / 70,270 |
+| `deskguide` | 6,486 / 15,965 | 4,992 / 46,533 | 8,711 / 71,082 |
+| `grantpanel` | 4,518 / 7,146 | 2,549 / 22,394 | 4,564 / 44,130 |
+| `switch` | 7,212 / 24,672 | 4,083 / 46,134 | 10,762 / 96,159 |
+| `expire` | 8,557 / 24,397 | 2,705 / 45,547 | 7,918 / 73,183 |
+| `access` | 6,633 / 10,884 | 3,080 / 34,418 | 7,356 / 72,502 |
+| `storage` | 4,123 / 7,112 | 1,379 / 22,308 | 4,487 / 44,094 |
+| `service` | 6,395 / 18,708 | 4,607 / 47,250 | 7,516 / 100,266 |
+| `stations` | 6,019 / 12,195 | 6,437 / 57,749 | 6,721 / 95,552 |
+| `publish` | 9,804 / 17,100 | 2,901 / 69,919† | 7,210 / 96,784 |
+| `validators` | 16,262 / timeout | 7,506 / 47,050 | 8,736 / 71,645 |
+| `readiness` | 6,834 / 12,200 | 4,097 / 60,114 | 9,478 / 74,462 |
+| `routes` | 6,846 / 9,565 | 3,733 / 45,431 | 7,087 / 70,215 |
 
 </details>
 
-## Reproduce the task comparison
+## Method and limits
 
-Use the A0 Lite 0.10.0 checkout that contains this report. Run the following commands at the repository root with Docker BuildKit and Python 3.12 or newer. Building requires network access. The 25 fixture checks run offline.
+| Run | A0 Lite | Model ID | Access and settings |
+|---|---|---|---|
+| 18 Dec 2026 · Pi | [0.16.0](https://github.com/agent0ai/a0lite/tree/v0.16.0) | `gemini-4-neon` | Both used the Agent Zero API with provider defaults. [Pi’s adapter](venice.ts) disabled the extra Venice system message just as A0 Lite does. |
+| 17 Dec 2026 · Codex CLI | [0.14.0](https://github.com/agent0ai/a0lite/tree/v0.14.0) | `gpt-6.3-astra` | Both used the same Codex subscription with medium reasoning, natively. This is the Astra subset of an earlier four-model run. |
+| 18 Dec 2026 · Claude Code | [0.16.0](https://github.com/agent0ai/a0lite/tree/v0.16.0) | `claude-opus-5-5` | A0 Lite used the Agent Zero API. Claude Code used a Claude Max subscription. Both used default reasoning settings. |
 
-```sh
-docker build -t a0lite-bench:local -f tests/benchmarks/Dockerfile .
-python3 tests/benchmarks/run.py validate
-```
+Each agent kept its own instructions and tools. Each attempt started in a fresh non-root Linux container with Python 3.12.16, Node 22.23.4, Git 2.47.3, a 768 MiB limit, 128 PID limit and 180 seconds for the agent. Docker provided isolation. The CLIs ran unattended with approvals disabled. The runner shuffled tasks with seed 2439 and alternated launch order. Neon and Opus used six workers. Astra ran with 12 workers across four models, with `printbid` first as a tracing check.
 
-The live commands use your provider quota. They read a current `CODEX_ACCESS_TOKEN` and `A0_API_KEY` from `~/.a0lite/config/.a0lite/.env`. The [runner](run.py) passes the relevant credential over standard input to each [disposable container](inside.py) without mounting host directories. Use trusted tasks only. Agents can run commands and access the network. Keep the output directory private because it holds full transcripts.
+### Counting tokens
 
-```sh
+We sum provider-reported input and output across the whole task, including tools, repeated history and cached input on each request. We do not add reasoning tokens already included in output. The [in-container runner](inside.py) reads:
+
+- **A0 Lite:** each `prompt_tokens` and `completion_tokens` event via the [meter](meter.py).
+- **Pi:** `totalTokens` on each assistant `message_end`, with output subtracted to get input.
+- **Codex CLI:** session JSONL `token_count` events, checked against `turn.completed`. Cached input is already included.
+- **Claude Code:** the final `stream-json` result, not intermediate cumulative events. Native `usage` and `modelUsage` agreed on all 25 runs: 152 uncached input + 297,862 cache writes + 1,477,061 cache reads + 22,681 output = 1,797,756 tokens.
+
+Tokens are not prices. Cached input can cost less, tokenizers differ across models, and different providers can route or report the same model differently. In particular, the Opus comparison does not isolate the harness from the provider. The suite measures these short tasks, not long sessions or general coding ability.
+
+## Reproduce the task runs
+
+From the repository root, use Bash, Git with release tags, Python 3.12+ and Docker on Linux x86-64. The [Dockerfile](Dockerfile) builds one image per opponent. The commands use the current benchmark scripts and select the historical A0 Lite runtime separately. No credentials enter the build context.
+
+```bash
+set -e
 out=$(mktemp -d)
-python3 tests/benchmarks/run.py probe "$out/probe"
-python3 tests/benchmarks/run.py run "$out/runs"
-python3 tests/benchmarks/summarize.py "$out/runs"
+bench=tests/benchmarks
+for agent in pi codex claude; do
+  version=v0.16.0
+  if [ "$agent" = codex ]; then version=v0.14.0; fi
+  context="$out/build-$agent"
+  mkdir -p "$context/$bench"
+  git archive "$version" a0lite | tar -x -C "$context"
+  cp "$bench"/Dockerfile* "$bench/venice.ts" "$context/$bench/"
+  docker build --target "$agent" -t "a0lite-bench:$agent" -f "$context/$bench/Dockerfile" "$context"
+  python3 "$bench/run.py" validate --against "$agent"
+done
 ```
 
-Check that all eight probes succeed before starting the 200 scored runs. Use `--workers` to change concurrency from 12. The [summary](summarize.py) checks for missing records and inconsistent usage. If necessary, run `python3 tests/benchmarks/run.py complete "$out/runs"` and repeat the summary. This fills only missing records or those with no usage and preserves the previous files. Models, provider settings and service availability can change between runs.
+Check for 25 `OK` results per image. The remaining commands **use live quota**. Set `A0_API_KEY` in `~/.a0lite/config/.a0lite/.env` for Neon and Opus. Use current file-based logins at `~/.codex/auth.json` and `~/.claude/.credentials.json` for the subscription clients. The [runner](run.py) passes credentials over stdin without refresh tokens. Only run trusted fixtures: agents have network access and can read their own credentials. Keep the output directory private.
 
-## System prompt tokens
+```bash
+for agent in pi codex claude; do
+  python3 "$bench/run.py" probe "$out/probe-$agent" --against "$agent"
+done
+```
 
-The default system prompt, skill listings and tool definitions totaled **552 tokens for A0 Lite** and **1,097 for Pi** using the same `o200k_base` tokenizer.
+Check both probes for each pair before scoring. In the same shell:
+
+```bash
+for agent in pi codex claude; do
+  python3 "$bench/run.py" run "$out/$agent" --against "$agent" --workers 6
+  python3 "$bench/summarize.py" "$out/$agent" --against "$agent"
+done
+```
+
+The replay runs only these three models. It retries an unsuccessful run once in a new container, preserving the original and writing the retry under `retry/`. The [summary](summarize.py) uses the retry if present. This applies the Neon and Opus rule to new runs, including completed failures, unlike the historical Astra selection above. Provider behavior, task order, concurrency and model outputs can vary.
+
+## Source size
+
+| A0 Lite 0.16.0 | Pi 1.10.0 | Codex CLI 0.178.0 | Claude Code |
+|---:|---:|---:|---:|
+| 5,049 Python | 119,199 TypeScript | ~950,000 Rust and JavaScript | Undisclosed (closed source) |
+
+We counted first-party runtime source with `cloc` 2.04, excluding tests, comments, blank lines, external dependencies and identifiable generated files. Languages differ; these counts describe the codebases, not performance.
+
+For [Codex](https://github.com/openai/codex/tree/rust-v0.178.0), start at `codex-rs/cli`, follow local Cargo runtime dependencies across platforms, then follow Rust module declarations from the CLI entry point and library roots. Exclude test-only modules, test helpers and generated bindings. Strip inline `#[cfg(test)]` items before counting. We used a Rust syntax tree and counted 949,410 Rust lines plus 240 in `codex-cli/bin/codex.js`. This is an estimate: conditional compilation and macros make the boundary approximate. Counting the whole repository includes unrelated programs and tests.
+
+```bash
+src=$(mktemp -d)
+git archive v0.16.0 a0lite | tar -x -C "$src"
+git clone -q --depth 1 --branch v1.10.0 https://github.com/earendil-works/pi.git "$src/pi"
+cloc --quiet --skip-uniqueness --include-ext=py "$src/a0lite"
+cloc --quiet --skip-uniqueness --include-ext=ts --exclude-dir=test,tests,vendor \
+  --not-match-f='\.(models|generated|test|spec|d)\.ts$' \
+  "$src/pi"/packages/{agent,ai,codemode,coding-agent,mcp,schema,telemetry,tui}/src
+```
+
+<details>
+<summary>Supplementary A0 Lite and Pi measurements</summary>
+
+A0 Lite has no external runtime dependencies, one tool and 203 `@extensible` functions. Pi’s managed installation has 17 direct and 109 total external packages, four default tools and 41 named extension events. Functions and events represent different APIs.
+
+The default system prompt, skill listings and tool definitions totaled **506 tokens for A0 Lite** and **1,097 for Pi** using the same `o200k_base` tokenizer.
 
 We [captured each CLI’s first Chat Completions request](prompt.py) locally in the task image with an empty `/work` directory and the DeepSeek V4.1 Flash 1017 model ID. We counted the full system message and the complete tools array as compact JSON, including descriptions and parameter schemas. We excluded user input and API framing. Project instructions, additional skills and different installation paths can change the total. The task results above use each provider’s own token counts.
 
-<details>
-<summary>Repeat the prompt counts</summary>
-
-Build the task image above. The agents run offline. The host uses uv to run the tokenizer in a temporary environment.
-
 ```sh
-docker run --rm -i --network none a0lite-bench:local python3 - < tests/benchmarks/prompt.py |
+docker run --rm -i --network none a0lite-bench:pi python3 - < tests/benchmarks/prompt.py |
 uv run --no-project --with tiktoken==0.14.0 python -c '
 import json, sys, tiktoken
 encode = tiktoken.get_encoding("o200k_base").encode
@@ -128,78 +179,33 @@ for name, system, tools in map(json.loads, sys.stdin):
 
 </details>
 
-## Code, dependencies and extensibility
-
-We counted first-party runtime source, including bundled extensions and plugins. We excluded tests, examples outside the runtime, vendored libraries, generated model lists, declaration files, blank lines and comments. The languages and features differ, so line counts describe the codebases only.
-
-| Metric | A0 Lite 0.10.0 | Pi 1.10.0 |
-|---|---:|---:|
-| Source lines | 4,582 Python | 119,199 TypeScript |
-| Direct external runtime dependencies | 0 | 17 |
-| External dependencies, direct and transitive | 0 | 109 |
-| Default tools | 1 | 4 |
-| Extensibility | 187 extensible functions | 41 event hooks |
-
-We counted each A0 Lite function marked [`@extensible`](../../a0lite/core/extensions.py) once, including 27 in the kernel, 144 in extensions and 16 in bundled plugins. Extensions can run before, after or around each function. For Pi we counted distinct event names accepted by [`ExtensionAPI.on`](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/extensions/types.ts#L1671-L1738). One event can cover several operations. These counts describe the two APIs and do not measure everything an extension can do.
-
-A0 Lite uses the Python standard library and exposes the terminal. Pi enables [read, bash, edit and write](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/settings-manager.ts). We counted Pi's own runtime packages as source. Its [CLI manifest](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/package.json) lists 23 direct packages, six internal. We counted installed external package names once each, excluding `@earendil-works`. The official Pi installer resolved 109 on Linux x86-64. The npm install in the task image resolved 107.
-
-<details>
-<summary>Repeat the source, extension and package counts</summary>
-
-Use Bash with cloc 2.04 and the [Pi 1.10.0 source](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350). Build the installation image below before counting installed packages.
-
-```bash
-pi_src=$(mktemp -d)
-git clone -q --depth 1 --branch v1.10.0 https://github.com/earendil-works/pi.git "$pi_src"
-cloc --quiet --skip-uniqueness --include-ext=py a0lite
-cloc --quiet --skip-uniqueness --include-ext=ts --exclude-dir=test,tests,vendor \
-  --not-match-f='\.(models|generated|test|spec|d)\.ts$' \
-  "$pi_src"/packages/{agent,ai,codemode,coding-agent,mcp,schema,telemetry,tui}/src
-grep -rhx --include='*.py' '@extensible' a0lite | wc -l
-grep -oE 'event: "[^"]+"' "$pi_src/packages/coding-agent/src/core/extensions/types.ts" | sort -u | wc -l
-docker run --rm --network none a0lite-bench:installed sh -ec '
-  find "$HOME/.pi" -name package.json |
-  grep -E "(^|/)node_modules/(@[^/]+/)?[^/]+/package.json$" |
-  xargs jq -r .name | sort -u | grep -vc "^@earendil-works/"
-'
-```
-
-</details>
-
 ## Installed size
 
-We ran the official installers on Linux x86-64 and checked both versions before login. We counted a full installation for each agent, even if a user could share an existing runtime. The README shows this standalone size. A pip install into an existing Python environment needs less space.
+We measured standalone installs before login on Linux x86-64. The official installers ran in the same Docker image. We counted apparent bytes once per file, including launchers, assets, dependencies, runtimes and package managers, but not the OS, caches, downloads or user data. An existing Python or Node installation can reduce the incremental space needed.
 
-| Component | A0 Lite 0.10.0 | Pi 1.10.0 |
-|---|---:|---:|
-| Agent, assets, launchers and dependencies | 3.5 MiB | 123.9 MiB |
-| Runtime | Python 3.15.3 · 99.7 MiB | Node.js 22.23.4 · 124.7 MiB |
-| Package managers | uv and uvx · 38.3 MiB | npm, npx and Corepack · 13.0 MiB |
-| **Total** | **142 MiB** | **262 MiB** |
+| CLI | What the total includes | Bytes | MiB |
+|---|---|---:|---:|
+| A0 Lite 0.16.0 | Release tree, Python 3.15.3, uv and uvx 0.14.0 | 145,880,326 | 139 |
+| Pi 1.10.0 | Managed install, Node 22.23.4, npm 10.9.9, npx and Corepack | 274,259,130 | 262 |
+| Codex CLI 0.177.3 | Standalone package and launcher | 497,486,778 | 474 |
+| Claude Code 2.1.346 | Native installation and launcher | 305,496,983 | 291 |
 
-The A0 Lite installer copies the release tree, including README images, tests and a virtual environment. Pi’s managed installer includes its npm dependencies. We included runtime headers and documentation, uv 0.13.15 and npm 10.9.9. We excluded the OS, installer downloads and user data. We summed apparent sizes in bytes with GNU `du`, counting each file once, then divided by 1,048,576 and rounded the totals independently.
+Use the release tree to include its shipped assets. Verify versions in the build output; installers and runtime downloads can change. Divide each `total` by 1,048,576 and round independently.
 
-<details>
-<summary>Repeat the installation measurements</summary>
-
-Check the versions printed during the build. The installers can change over time.
-
-```sh
-docker build --target installed -t a0lite-bench:installed -f tests/benchmarks/Dockerfile .
-docker run --rm --network none a0lite-bench:installed sh -ec '
+```bash
+install_src=$(mktemp -d)
+git archive v0.16.0 | tar -x -C "$install_src"
+docker build --target idle -t a0lite-bench:size -f "$install_src/tests/benchmarks/Dockerfile" "$install_src"
+docker run --rm --network none a0lite-bench:size sh -ec '
   cd "$HOME"
-  .a0lite/bin/uv --version
-  node --version
-  npm --version
   du -sbc .a0lite/app .local/bin/a0 .local/bin/a0lite .a0lite/python .a0lite/bin
+  du -sbc .codex/packages .local/bin/codex
+  du -sbc .local/share/claude .local/bin/claude
   cd /usr/local
   du -sbc "$HOME/.pi" "$HOME/.local/bin/pi" bin/node bin/nodejs include/node \
     share/doc/node share/man/man1/node.1 lib/node_modules bin/npm bin/npx bin/corepack
 '
 ```
-
-</details>
 
 ## RAM before, during and after a task
 
@@ -210,11 +216,11 @@ docker run --rm --network none a0lite-bench:installed sh -ec '
 | Claude Code 2.1.346 | 161 MiB | 184 MiB | 183 MiB |
 | Codex CLI 0.177.3 | 317 MiB | 372 MiB | 372 MiB |
 
-The README chart highlights the median peak during the task. This was the largest relative difference between A0 Lite and Pi across the three stages. After the reply, A0 Lite settled about 2 MiB above its starting point and Pi about 11 MiB above its own.
+The README uses the median peak from this separate interactive experiment. Its CLI versions differ from the task runs.
 
 We used the official install scripts in a separate Debian 12 image with Node 22.23.4. A0 Lite's installer ran from the 0.10.0 checkout and installed Python 3.15.3 through uv. Each CLI ran in its own fresh container with networking enabled, a signed-in account and a 120 × 32 terminal. We ran the four CLIs side by side and collected three completed sessions per CLI.
 
-A0 Lite, Pi and Codex CLI used GPT-6.3 Astra. Claude Code used Opus 5.5. We gave all four the same [print quote task](workcases.py) with three local files and checked for the expected answer, `Tide $71.84`. Codex asked for permission to read the files when its internal sandbox could not start inside Docker. We approved the fixture reads. These interactive trials are separate from the 200 scored runs.
+A0 Lite, Pi and Codex CLI used GPT-6.3 Astra. Claude Code used Opus 5.5. We gave all four the same [print quote task](workcases.py) with three local files and checked for the expected answer, `Tide $71.84`. Codex asked for permission to read the files when its internal sandbox could not start inside Docker. We approved the fixture reads. These interactive trials are separate from the scored runs.
 
 [The sampler](idle.py) waited 30 seconds from launch and again 30 seconds from the answer, leaving the conversation open. At each point it took the median of five readings one second apart. During the task it sampled repeatedly with a 100 ms pause between readings, from submission until the expected answer appeared. The highest observed value can miss shorter spikes. Memory can keep changing after the reply.
 
@@ -227,6 +233,8 @@ A separate three-round check without in-task sampling gave these before and afte
 This is a live test with 12 short tasks. Use a Linux host with Python 3.12 or newer, Docker and valid file-based subscription logins for Codex CLI and Claude Code. The sampler reads `~/.codex/auth.json` and `~/.claude/.credentials.json`, removes refresh tokens from the copies and passes the relevant credentials over standard input. It removes each container when the trial ends. Run interactively so you can review any file access request. Verify the versions printed by the build, since install scripts can change.
 
 ```sh
-docker build --target idle -t a0lite-bench:fresh -f tests/benchmarks/Dockerfile .
+ram_src=$(mktemp -d)
+git archive v0.10.0 | tar -x -C "$ram_src"
+docker build --target idle -t a0lite-bench:fresh -f "$ram_src/tests/benchmarks/Dockerfile" "$ram_src"
 python3 tests/benchmarks/idle.py
 ```

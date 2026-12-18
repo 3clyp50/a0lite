@@ -9,17 +9,18 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from codecases import cases as code
+from idle import settings
 from opscases import cases as ops
 from workcases import cases as work
 
 HERE = Path(__file__).resolve().parent
-MODELS = ["gpt-6.3-astra", "gpt-6.2-sol", "kimi-k3-1-pro", "deepseek-v4-1-flash-1017"]
+MODELS = {"pi": "gemini-4-neon", "codex": "gpt-6.3-astra", "claude": "claude-opus-5-5"}
 CASES = code + work + ops
 assert len({c["id"] for c in CASES}) == len(CASES) == 25
 
 
-def key_for(model):
-    name = "CODEX_ACCESS_TOKEN" if model.startswith("gpt") else "A0_API_KEY"
+def api_key():
+    name = "A0_API_KEY"
     env = Path.home() / ".a0lite/config/.a0lite/.env"
     for line in env.read_text().splitlines():
         if line.startswith(name + "="):
@@ -30,12 +31,9 @@ def key_for(model):
 
 
 def launch(job):
-    case, model, agent, out = job
+    case, against, agent, out = job
+    model = MODELS[against]
     label = f"{model}-{case['id']}-{agent}"
-    if agent != "validate":
-        path = out / (label + ".json")
-        if path.exists() and json.loads(path.read_text())["usage"]:
-            return
     name = f"bench-{os.getpid()}-{label}"
     args = [
         "docker",
@@ -54,11 +52,22 @@ def launch(job):
         args += ["--network=none"]
     else:
         payload["case"] = {k: v for k, v in case.items() if k not in ("answer", "reference")}
-        payload["key"] = key_for(model)
-        payload["meter"] = (HERE / "meter.py").read_text()
+        if against == "codex":
+            login = settings("codex")[".codex/auth.json"]
+            key = login["tokens"]["access_token"]
+            if agent == "codex":
+                payload["auth"] = {".codex/auth.json": login}
+        elif agent == "claude":
+            payload["auth"] = settings("claude")
+            key = payload["auth"][".claude/.credentials.json"]["claudeAiOauth"]["accessToken"]
+        else:
+            key = api_key()
+        payload["key"] = key
+        if agent == "a0":
+            payload["meter"] = (HERE / "meter.py").read_text()
     args += [
         "-i",
-        "a0lite-bench:local",
+        f"a0lite-bench:{against}",
         "python3",
         "-c",
         "import json,sys;exec(json.loads(sys.stdin.readline()))",
@@ -70,15 +79,14 @@ def launch(job):
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
         raise RuntimeError(f"{label} container timeout") from None
     if proc.returncode:
-        raise RuntimeError(
-            label + " " + proc.stderr.replace(payload.get("key", "unused"), "[redacted]")[-500:]
-        )
+        if agent == "validate":
+            print(proc.stderr)
+        raise RuntimeError(f"{label} exited {proc.returncode}")
     row = json.loads(proc.stdout)
     if agent != "validate":
+        assert key and key not in proc.stdout
         row.update(task=case["id"], category=case["category"], agent=agent, model=model)
-        assert payload["key"] not in proc.stdout
-        if path.exists():
-            path.rename(path.with_suffix(f".{os.getpid()}.incomplete"))
+        path = out / (label + ".json")
         path.write_text(json.dumps(row, indent=2))
     print(
         label,
@@ -86,23 +94,31 @@ def launch(job):
         sum(i + o for i, o in row.get("usage", [])),
         flush=True,
     )
+    return row
+
+
+def score(job):
+    case, against, agent, out = job
+    row = launch(job)
+    if not row["ok"] or row["guard"] is False:
+        launch((case, against, agent, out / "retry"))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["validate", "probe", "run", "complete"])
+    parser.add_argument("mode", choices=["validate", "probe", "run"])
     parser.add_argument("out", type=Path, nargs="?")
-    parser.add_argument("--workers", type=int, default=12)
+    parser.add_argument("--against", choices=MODELS, required=True)
+    parser.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
     if args.mode == "validate":
-        jobs = [(c, "", "validate", None) for c in CASES]
+        jobs = [(c, args.against, "validate", None) for c in CASES]
     else:
         if not args.out:
             parser.error("supply an output directory")
-        for model in MODELS:
-            key_for(model)
-        if args.mode != "complete":
-            args.out.mkdir(mode=0o700, parents=True)
+        args.out.mkdir(mode=0o700, parents=True)
+        if args.mode == "run":
+            (args.out / "retry").mkdir()
         tasks = (
             CASES
             if args.mode != "probe"
@@ -116,19 +132,15 @@ def main():
                 }
             ]
         )
-        pairs = [(c, m) for c in tasks for m in MODELS]
-        random.Random(2439).shuffle(pairs)
+        tasks = tasks.copy()
+        random.Random(2439).shuffle(tasks)
         jobs = [
-            (c, m, agent, args.out)
-            for i, (c, m) in enumerate(pairs)
-            for agent in (["a0", "pi"] if i % 2 else ["pi", "a0"])
+            (c, args.against, agent, args.out)
+            for i, c in enumerate(tasks)
+            for agent in (["a0", args.against] if i % 2 else [args.against, "a0"])
         ]
-        if args.mode == "complete" and not any(
-            (out / f"{m}-{c['id']}-{agent}.json").is_file() for c, m, agent, out in jobs
-        ):
-            parser.error("supply the existing run directory")
     with ThreadPoolExecutor(args.workers) as pool:
-        list(pool.map(launch, jobs))
+        list(pool.map(score if args.mode == "run" else launch, jobs))
 
 
 if __name__ == "__main__":

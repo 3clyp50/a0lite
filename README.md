@@ -16,7 +16,7 @@
 
 # Agent Zero Lite - smaller than Pi, more extensible
 
-<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.webp" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero external dependencies, one tool and 552 system tokens including tools and skills. It averaged 40% fewer tokens than Pi on 100 completed pairs.">
+<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.svg" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero runtime dependencies and one tool. A0 Lite has 96% fewer lines of code than Pi and used 55% fewer tokens on Gemini 4 Neon.">
 
 Agent Zero’s extension system, plugins and code execution, rebuilt into the smallest possible terminal agent.
 
@@ -61,21 +61,25 @@ Then run `a0` or `a0lite`.
 
 [Explore community plugins or publish your own](https://www.agent-zero.ai/p/lite/plugins/).
 
-## A0 Lite vs Pi
+## A0 Lite vs Pi, Codex CLI and Claude Code
 
-| Metric | A0 Lite 0.10.0 | Pi 1.10.0 |
-|---|---:|---:|
-| External dependencies (direct / total) | **0 / 0** | 17 / 109 |
-| Default tools | **1** | 4 |
-| Extensibility | **187 extensible functions** | 41 event hooks |
-| System prompt tokens (tools and skills included) | **552** | 1,097 |
-| Tasks passed | **100/100** | **100/100** |
-| Mean tokens per completed task | **5,816** | 9,642 |
-| Peak RAM during task | **34 MiB** | 122 MiB |
-| Installed size including runtime | **142 MiB** | 262 MiB |
-| Source lines excluding tests | **4,582 Python** | 119,199 TypeScript |
+A0 Lite passed **75/75 tasks** and used fewer tokens in **all 73 completed pairs**. We ran the same 25 tasks on three models, each time comparing A0 Lite with one other harness.
 
-We compared 25 short and medium tasks across debugging, development, everyday work, OS administration and server management on four models — GPT-6.3 Astra, GPT-6.2 Sol, Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017. We scored one completed run per agent, task and model. See the [full benchmark report](https://github.com/agent0ai/a0lite/blob/main/tests/benchmarks/REPORT.md) for the tasks, methods and reproduction steps.
+<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/token-comparison.svg" width="100%" alt="Tokens on matched tasks: A0 Lite vs Pi on Gemini 4 Neon, 177k vs 393k; vs Codex CLI on GPT-6.3 Astra, 88k vs 1.04m; vs Claude Code on Opus 5.5, 160k vs 1.80m.">
+
+| Metric | A0 Lite | Pi | Codex CLI | Claude Code |
+|---|---:|---:|---:|---:|
+| Model | All three | Gemini 4 Neon | GPT-6.3 Astra | Opus 5.5 |
+| Tasks passed | **75/75** | 23/25 | 24/25 | 25/25 |
+| Tokens spent vs A0 Lite | **1×** | 2.2× | 11.8× | 11.2× |
+| Tokens spent | **88k–177k** | 393k | 1.04m | 1.80m |
+| Peak RAM during task | **34 MiB** | 122 MiB | 372 MiB | 184 MiB |
+| Installed size including runtime | **139 MiB** | 262 MiB | 474 MiB | 291 MiB |
+| Source lines excluding tests | **5,049** | 119,199 | ~950,000 | Undisclosed |
+
+Each multiplier uses A0 Lite’s token total on the **same model and completed tasks**: 177k on Neon, 88k on Astra and 160k on Opus. Two Pi tasks timed out twice, so Neon totals cover 23 pairs. Counts include cached input and do not measure cost.
+
+We measured RAM and installed size separately. See the [full benchmark report](https://github.com/agent0ai/a0lite/blob/main/tests/benchmarks/REPORT.md) for versions, providers, retries, task results and reproduction steps.
 
 ---
 

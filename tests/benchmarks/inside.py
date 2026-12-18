@@ -1,4 +1,3 @@
-import base64
 import json
 import os
 import subprocess
@@ -70,7 +69,7 @@ usage = []
 error = ""
 os.umask(0o077)
 if j["arm"] == "a0":
-    version = "0.10.0"
+    version = "0.14.0" if codex else "0.16.0"
     h = P("/lab/home/config/.a0lite")
     settings = {"provider": provider, "model": model, "update": "off", "plugins": {"a0lite/update": False}}
     if codex:
@@ -81,47 +80,31 @@ if j["arm"] == "a0":
     put(h / "extensions/meter.py", j["meter"])
     args = ["a0lite"]
     prompt = c["task"] + "\n"
-else:
+elif j["arm"] == "pi":
     version = json.loads(P("/opt/pi/package.json").read_text())["version"]
     assert version == "1.10.0" and P("/usr/local/bin/pi").resolve() == P("/opt/pi/dist/bundle/cli.js")
     h = P("/lab/.pi/agent")
     args = ["pi", "-p", "--approve", "--mode", "json", "--no-session"]
+    put(h / "models.json", json.dumps({"providers": {"a0": {
+        "baseUrl": "https://llm.agent-zero.ai/v1", "api": "openai-completions",
+        "apiKey": key, "models": [{"id": model}],
+    }}}))
+    args += ["-e", "/opt/venice.ts", "--model", "a0/" + model, c["task"]]
+    prompt = ""
+else:
+    for path, data in j["auth"].items():
+        put(P("/lab") / path, json.dumps(data))
     if codex:
-        provider = "openai-codex"
-        jwt = json.loads(base64.urlsafe_b64decode(key.split(".")[1] + "===="))
-        put(
-            h / "auth.json",
-            json.dumps(
-                {
-                    provider: {
-                        "type": "oauth",
-                        "access": key,
-                        "refresh": "",
-                        "expires": jwt["exp"] * 1000,
-                        "accountId": jwt["https://api.openai.com/auth"]["chatgpt_account_id"],
-                    }
-                }
-            ),
-        )
-        args += ["--thinking", effort]
+        version = "0.178.0"
+        assert run("codex", "--version").stdout.strip() == "codex-cli " + version
+        args = ["codex", "exec", "--json", "--dangerously-bypass-approvals-and-sandbox",
+                "-m", model, "-c", 'model_reasoning_effort="medium"', c["task"]]
     else:
-        put(
-            h / "models.json",
-            json.dumps(
-                {
-                    "providers": {
-                        "a0": {
-                            "baseUrl": "https://llm.agent-zero.ai/v1",
-                            "api": "openai-completions",
-                            "apiKey": key,
-                            "models": [{"id": model}],
-                        }
-                    }
-                }
-            ),
-        )
-        args += ["-e", "/opt/venice.ts"]
-    args += ["--model", provider + "/" + model, c["task"]]
+        provider = "claude.ai"
+        version = "2.1.352"
+        assert run("claude", "--version").stdout.split()[0] == version
+        args = ["claude", "-p", "--model", model, "--dangerously-skip-permissions",
+                "--verbose", "--output-format", "stream-json", c["task"]]
     prompt = ""
 start = time.monotonic()
 try:
@@ -146,6 +129,53 @@ if j["arm"] == "a0":
     if messages:
         assert messages[1]["content"] == c["task"]
         assert messages[0]["content"].startswith(P("/opt/a0lite/prompts/system.md").read_text().strip())
+elif j["arm"] == "codex":
+    totals = None
+    for line in proc.stdout.splitlines():
+        if not line.startswith("{"):
+            continue
+        event = json.loads(line)
+        if event["type"] == "turn.completed":
+            totals = event["usage"]
+        elif event["type"] == "turn.failed":
+            error = str(event["error"])
+    for path in P("/lab/.codex/sessions").rglob("*.jsonl"):
+        for line in path.read_text().splitlines():
+            event = json.loads(line)
+            item = event.get("payload", {})
+            kind = item.get("type", "")
+            if event["type"] == "event_msg" and kind == "token_count" and item.get("info"):
+                u = item["info"]["last_token_usage"]
+                usage.append([u["input_tokens"], u["output_tokens"]])
+            if event["type"] != "response_item":
+                continue
+            if kind == "message" and item["role"] == "assistant":
+                text = "".join(block.get("text", "") for block in item["content"])
+                messages.append({"role": "assistant", "content": text})
+            elif kind.endswith("_call"):
+                messages.append({"role": "assistant", "content": "", "tool_calls": [item]})
+            elif kind.endswith("_output"):
+                messages.append({"role": "tool", "content": item.get("output")})
+    if not totals or list(map(sum, zip(*usage))) != [totals["input_tokens"], totals["output_tokens"]]:
+        error = error or "missing or inconsistent Codex usage"
+elif j["arm"] == "claude":
+    for line in proc.stdout.splitlines():
+        if not line.startswith("{"):
+            continue
+        event = json.loads(line)
+        if event["type"] in ("assistant", "user"):
+            blocks = event["message"]["content"]
+            messages.append({
+                "role": event["type"], "blocks": blocks,
+                "content": "".join(v["text"] for v in blocks if v["type"] == "text"),
+                "tool_calls": [v for v in blocks if v["type"] == "tool_use"],
+            })
+        elif event["type"] == "result":
+            u = event["usage"]
+            inputs = u["input_tokens"] + u["cache_read_input_tokens"] + u["cache_creation_input_tokens"]
+            usage.append([inputs, u["output_tokens"]])
+            if event["is_error"] or set(event["modelUsage"]) != {model}:
+                error = error or "Claude request failed or model changed"
 else:
     for line in proc.stdout.splitlines():
         if not line.startswith("{"):
