@@ -365,6 +365,7 @@ for i in range(5):
         first, second = Codex.asked
         self.assertNotIn("instructions", first)
         self.assertEqual((first["store"], first["tools"][0]["name"]), (False, "terminal"))
+        self.assertIs(first["tools"][0]["strict"], False)
         self.assertEqual(first["reasoning"], {"summary": "auto"})
         self.assertEqual(first["input"], [
             {"role": "developer", "content": "be brief"},

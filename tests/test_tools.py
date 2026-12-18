@@ -204,12 +204,12 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_terminal_wait_overrides_timeouts_for_one_call(self):
         run = self.terminal.terminal
-        self.assertEqual((await run(command="echo quick", wait=0)).text, "quick")
         self.assertIn("Still running after 1s", (await run(command="sleep 1.4; echo late", wait=-1)).text)
         with mock.patch.dict(self.terminal.TIMES, run=(0.1, 0.1, 0.2, 0.1), wait=(0.1, 0.1, 0.2, 0.1)):
             self.assertEqual((await run(wait=1)).text, "late")
             self.assertEqual((await run(command="sleep 0.3; echo done", wait=1)).text, "done")
-            self.assertIn("No output for 0.1s", (await run(command="sleep 1")).text)
+            self.assertIn("No output for 0.1s", (await run(command="sleep 1", wait=0)).text)
+            self.assertIn("No output for 0.1s", (await run(wait="0")).text)
 
     async def test_wait_holds_the_same_turn_after_all_tools(self):
         from core import kernel

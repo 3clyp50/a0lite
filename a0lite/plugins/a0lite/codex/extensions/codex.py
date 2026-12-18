@@ -163,7 +163,7 @@ async def responses(provider: llm.Provider, model: str, messages: list[dict], on
     if system and "instructions" not in provider.body:  # GPT-6.2+ appends instructions after the cacheable input
         asked["input"].insert(0, {"role": "developer", "content": system})
     if tools:
-        asked["tools"] = [{"type": "function", **tool["function"]} for tool in tools]
+        asked["tools"] = [{"type": "function", "strict": False, **tool["function"]} for tool in tools]
     body = {**asked, "include": ["reasoning.encrypted_content"], **provider.body}
     body["reasoning"] = {"summary": "auto", **body.get("reasoning", {})}  # the reasoning itself stays with the provider
     reply, reasoning = {"role": "assistant", "content": ""}, []

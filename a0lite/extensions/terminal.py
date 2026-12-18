@@ -191,7 +191,7 @@ PARAMETERS = {
         "input": {"type": "string", "description": "Text typed into running program, Enter added; \"\\n\" is Enter alone"},
         "reset": {"type": "boolean", "description": "End session and all in it first"},
         "session": {"type": "integer", "description": "Session number, default 0; other number is other shell"},
-        "wait": {"type": "integer", "description": "Optional seconds to wait. Omit for adaptive timeout."},
+        "wait": {"type": "integer", "description": "Seconds to wait. 0 for adaptive timeout (preferred)."},
         "background": {"type": "boolean", "description": "Run command in background, or move running session to background without command"},
     },
 }
@@ -232,7 +232,8 @@ def syntax(call: Call) -> None:
 async def terminal(command: str = "", input: str = "", reset: bool = False, session: int = 0, background: bool = False, wait: int | None = None) -> str | Result:
     session = int(str(session))
     if wait is not None:
-        wait = max(1, int(str(wait)))
+        wait = int(str(wait))
+        wait = max(1, wait) if wait else None
     reset = str(reset).lower() == "true"
     background = str(background).lower() == "true"
     shell = shells.get(session)
