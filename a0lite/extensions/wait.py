@@ -72,7 +72,7 @@ def ended(call: Call) -> None:
 
 @after("extensions.statusline.items", order=-2)
 def item(call: Call) -> None:
-    call.result["wait"] = Item(f"⏳ {max(1, round((until - time.time()) / 60))}m" if timer else "", "Wait")
+    call.result["wait"] = Item(f"◷ {max(1, round((until - time.time()) / 60))}m" if timer else "", "Wait")
 
 
 @command("wait", "Pause after running tools or start a turn when idle: wait <minutes>; wait 0 cancels")
