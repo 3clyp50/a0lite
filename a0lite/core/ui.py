@@ -30,6 +30,20 @@ COLORS = {  # SGR codes by role, shared by all extensions
     "userbg": "48;2;52;57;70",  # background of what the user types, a blue gray
     "bar": "48;5;243",  # a cell filled with a muted gray: terminals do not dim a reversed cell
 }
+if os.getenv("COLORTERM", "").lower() not in ("truecolor", "24bit"):
+    COLORS.update({
+        "highlight": "38;5;147",
+        "success": "38;5;151",
+        "error": "38;5;211",
+        "red": "38;5;211",
+        "orange": "38;5;216",
+        "yellow": "38;5;223",
+        "green": "38;5;151",
+        "blue": "38;5;111",
+        "purple": "38;5;183",
+        "rule": "38;5;241",
+        "userbg": "48;5;237",
+    })
 
 
 @extensible

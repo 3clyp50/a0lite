@@ -79,6 +79,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 ### Colors
 
 - `ui.COLORS` maps a role to SGR codes: `primary` (default foreground) for main text, `highlight` (lavender `#b4befe`), `muted` (dim) for secondary text, `success` (the green of the palette below) and `error` (its red) for how something ended, `warning` (yellow) for what the user should look at while nothing has failed, `rule` (a gray of its own, not dimmed, since dimmed glyphs that touch show lighter spots where they meet) for lines, `userbg` (blue gray `#343946`) for the background of what the user types, `bar` (a gray background, since terminals do not dim a reversed cell) for a cell filled with a muted gray. Beside the roles it holds a palette of pastels, `red`, `orange`, `yellow`, `green`, `blue` and `purple` (Catppuccin Mocha, as the lavender is), for telling the parts of something apart, such as the words of a command; what a color means is said by a role, never by one of these. Extensions color text by role or from the palette, never with their own codes. The dict is the theme: whoever changes its values, any SGR codes, restyles everything painted from then on.
+- At startup, keep RGB when `COLORTERM` advertises `truecolor` or `24bit` (case insensitive). Otherwise use xterm-256 approximations for RGB roles.
 - `ui.paint(text, color, bold=False)` wraps text in a role's color, and returns it plain when stdout is not a terminal. `color` may be SGR codes in place of a name, for a shade computed from a color of `COLORS`, as a glow is.
 
 ### Commands
